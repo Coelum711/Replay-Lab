@@ -61,8 +61,8 @@ test('layer images live in assets/layers and the studio wires the tab and previe
   const studio = await readFile(new URL('../web/studio.js', import.meta.url), 'utf8');
   assert.match(studio, /persistAssetFile\(workspace,project,asset,file,`assets\/layers\//);
   const src = await readFile(new URL('../src/renderers/canvas-stage.ts', import.meta.url), 'utf8');
-  assert.match(src, /await this\.drawStageLayers\('characters', line\.start \+ localTime\)/);
-  assert.match(src, /await this\.drawStageLayers\('top', line\.start \+ localTime\)/);
+  assert.match(src, /await this\.drawStageLayers\(false, line\.start \+ localTime\)/);
+  assert.match(src, /await this\.drawStageLayers\(true, line\.start \+ localTime\)/);
 });
 
 test('emote layers need no image, and draw order follows the track stack (top row in front)', async () => {
@@ -103,4 +103,34 @@ test('animated images pick frames by time: loop, speed and stop-on-last', async 
   assert.equal(animatedImageType(png('....IHDR....IDAT')), null, 'a still PNG');
   assert.equal(normalizeLayer({ id: 'g', speed: 2, loop: false }).speed, 2);
   assert.equal(normalizeLayer({ id: 'g', speed: 1 }).speed, undefined);
+});
+
+test('the textbox is a layer: its row sets what draws in front, and its clips move / scale / hide it', async () => {
+  const { p, ids } = project();
+  const { layerTracks, resolveDialogueClips, dialoguePoseAt, DIALOGUE_TRACK } = await import('../dist/index.js');
+  assert.equal(layerTracks(p)[0].key, DIALOGUE_TRACK.key, 'old projects: 对话框 on top, so nothing changes');
+  assert.equal(compilePerformance(p).layers[0].front, false, 'every layer still draws behind the textbox');
+  p.layerTracks = [{ key: 'pip', label: '画中画' }, { key: 'dialogue', label: '对话框' }, { key: 'image', label: '图片' }];
+  assert.equal(compilePerformance(p).layers[0].front, true, 'a row above 对话框 draws in front of it');
+  p.layerTracks = [{ key: 'pip', label: '画中画' }];
+  assert.ok(layerTracks(p).some(t => t.key === 'dialogue'), 'the 对话框 row cannot be removed');
+  assert.equal(normalizeLayer({ id: 'x', assetId: 'img', track: 'dialogue' }).track, 'pip', 'pictures never sit on the 对话框 row');
+
+  const clip = normalizeLayer({ id: 'D', kind: 'dialogue', assetId: 'img', start: { lineId: ids[1], offset: 0 }, end: { lineId: ids[2], offset: null },
+    base: { y: -0.5, width: 0.8 }, keyframes: [{ id: 'k', at: { lineId: ids[2], offset: 0 }, curve: 'linear', opacity: 0 }] });
+  assert.equal(clip.track, 'dialogue'); assert.equal(clip.assetId, null);
+  assert.deepEqual(clip.base, { x: 0, y: -0.5, width: 0.8, opacity: 1, rotation: 0 }, 'untouched fields keep the box where it was');
+  p.layers.push(clip);
+  const perf = compilePerformance(p), [a, b, c] = perf.lines;
+  assert.equal(perf.layers.some(l => l.id === 'D'), false, 'dialogue clips are not drawn as pictures');
+  assert.equal(perf.dialogueClips.length, 1);
+  assert.equal(dialoguePoseAt(perf.dialogueClips, a.start + 0.1), null, 'outside a clip the textbox is untouched');
+  assert.equal(dialoguePoseAt(perf.dialogueClips, b.start + 0.1).y, -0.5);
+  assert.equal(dialoguePoseAt(perf.dialogueClips, c.start + 0.1).opacity, 0, 'a keyframe can fade it out');
+  p.layers.push(normalizeLayer({ id: 'H', kind: 'dialogue', start: { lineId: ids[1], offset: 0 }, end: { lineId: ids[1], offset: null }, base: { opacity: 0 } }));
+  assert.equal(dialoguePoseAt(compilePerformance(p).dialogueClips, b.start + 0.1).opacity, 0, 'the later clip wins where two overlap');
+  assert.equal(resolveDialogueClips([{ ...clip, hidden: true }], perf.lines).length, 0);
+  const src = await readFile(new URL('../src/renderers/canvas-stage.ts', import.meta.url), 'utf8');
+  assert.match(src, /dialoguePoseAt\(this\.performance\.dialogueClips, line\.start \+ localTime\)/);
+  assert.match(src, /this\.drawPosedDialogue\(\{ \.\.\.line, textEffect: 'all' \}/, 'textbox stills for AE / PR carry the clip too');
 });

@@ -1,4 +1,4 @@
-import { resolveLayers, layerTracks } from './layers.js';
+import { resolveLayers, resolveDialogueClips, layerTracks } from './layers.js';
 import { stageSlotX } from './stage-slots.js';
 /** Two characters closer than this (fraction of stage width) read as standing on top of each other. */
 const OVERLAP_DISTANCE = 0.12;
@@ -808,6 +808,7 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
     lines,
     directorBeats,
     ...(project.layers?.length ? { layers: resolveLayers(project.layers, lines, layerTracks(project)) } : {}),
+    ...(project.layers?.some(layer => layer.kind === 'dialogue') ? { dialogueClips: resolveDialogueClips(project.layers, lines) } : {}),
     duration: lines.at(-1)?.end ?? 0
   };
 }
