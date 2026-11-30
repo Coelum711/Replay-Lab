@@ -1156,6 +1156,8 @@ export interface PerformanceDocument {
   faceTemplates: FaceTemplate[];
   /** Layers with their line anchors resolved to seconds. */
   layers?: import('./layers.js').ResolvedLayer[];
+  /** Clips on the 对话框 row (move / scale / fade / hide the textbox). */
+  dialogueClips?: import('./layers.js').ResolvedLayer[];
   lines: PerformanceLine[];
   /** Human-readable grouping of consecutive director commands and implicit auto-blocking changes. */
   directorBeats: DirectorBeat[];

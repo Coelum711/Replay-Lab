@@ -33,7 +33,7 @@ import { replayEase } from './easing.js';
 import { dialogueSkinActive, resolveDialogueLayout, type DialogueSkin } from '../core/dialogue-skin.js';
 import { stageMoveProgress } from '../core/move-curves.js';
 import { stageSlotX } from '../core/stage-slots.js';
-import { layerPoseAt, animatedFrameAt, animatedImageType } from '../core/layers.js';
+import { layerPoseAt, dialoguePoseAt, animatedFrameAt, animatedImageType } from '../core/layers.js';
 import type { EmoteKind } from '../core/types.js';
 import { drawNineSlice, drawTintedNineSlice, drawRpgWindow, rpgTextColor, looksLikeRpgWindowSkin } from './window-skin.js';
 import { evaluateRplGenMotion } from './rplgen-motion.js';
@@ -1506,8 +1506,43 @@ export class CanvasStageRenderer {
   }
 
   private async drawDialogueAndBanner(line: PerformanceLine, progress: number, localTime: number): Promise<void> {
-    await this.drawDialogue(line, progress, localTime);
+    await this.drawPosedDialogue(line, progress, localTime);
     this.drawSceneBanner(line, localTime);
+  }
+
+  /**
+   * Where this line's textbox sits before any 对话框 clip moves it, as stage fractions.
+   * Used as the clip's pivot (scale / rotate around the box centre) and by the editor's drag box.
+   */
+  dialogueBox(line: PerformanceLine | undefined): { x: number; y: number; w: number; h: number } | null {
+    if (!line || line.type === 'command') return null;
+    if (line.type === 'system' || line.type === 'narration') return { x: 0.16, y: 0.34, w: 0.68, h: 0.26 };
+    const w = this.canvas.width || 1280, hgt = this.canvas.height || 720, k = w / 1280;
+    const skin = this.performance.settings.dialogueSkin;
+    if (line.type !== 'dice' && dialogueSkinActive(skin)) {
+      const L = resolveDialogueLayout(skin!), x = L.marginX * k / w, h = L.height * k / hgt;
+      return { x, y: 1 - h - L.bottom * k / hgt, w: 1 - x * 2, h };
+    }
+    const margin = w * 0.055, boxH = hgt * (line.type === 'dice' ? 0.27 : 0.28);
+    return { x: 0.055, y: (hgt - boxH - margin * 0.58) / hgt, w: 0.89, h: boxH / hgt };
+  }
+
+  /** The textbox with the 对话框 row's clip applied (offset, scale around its centre, rotation, opacity). */
+  private async drawPosedDialogue(line: PerformanceLine, progress: number, localTime: number): Promise<void> {
+    const pose = dialoguePoseAt(this.performance.dialogueClips, line.start + localTime);
+    if (!pose) { await this.drawDialogue(line, progress, localTime); return; }
+    if (pose.opacity <= 0.001) return;
+    const box = this.dialogueBox(line) ?? { x: 0, y: 0, w: 1, h: 1 };
+    const { width, height } = this.canvas, cx = (box.x + box.w / 2) * width, cy = (box.y + box.h / 2) * height;
+    this.ctx.save();
+    try {
+      this.ctx.globalAlpha *= clamp(pose.opacity, 0, 1);
+      this.ctx.translate(cx + pose.x * width, cy + pose.y * height);
+      if (pose.rotation) this.ctx.rotate(pose.rotation * Math.PI / 180);
+      this.ctx.scale(pose.width, pose.width);
+      this.ctx.translate(-cx, -cy);
+      await this.drawDialogue(line, progress, localTime);
+    } finally { this.ctx.restore(); }
   }
 
   /** Where a character stood on the last shown line before `index`, if they were on stage there. */
@@ -1533,13 +1568,13 @@ export class CanvasStageRenderer {
     return head ? { x: head.x / this.canvas.width, y: head.y / this.canvas.height } : null;
   }
 
-  /** Timeline layers (images / picture-in-picture) at absolute time `time`, in screen space. */
-  private async drawStageLayers(z: 'characters' | 'top', time: number): Promise<void> {
+  /** Timeline layers (images / picture-in-picture) at absolute time `time`, in screen space. `front`: the rows above 对话框. */
+  private async drawStageLayers(front: boolean, time: number): Promise<void> {
     const layers = this.performance.layers;
     if (!layers?.length) return;
     const { width, height } = this.canvas, k = width / 1280, ctx = this.ctx;
     for (const layer of layers) {
-      if (layer.z !== z) continue;
+      if (!!(layer.front ?? layer.z === 'top') !== front) continue;
       const pose = layerPoseAt(layer, time);
       if (!pose || pose.opacity <= 0) continue;
       let cx = pose.x * width, cy = pose.y * height;
@@ -1824,7 +1859,7 @@ export class CanvasStageRenderer {
       } else { this.scratchDepth--; await this.withEffects(line.sceneGraph?.worldEffects, drawWorld, line, localTime); }
     } else await this.withEffects(line.sceneGraph?.worldEffects, drawWorld, line, localTime);
     await this.drawCustomObjects(line, 'screen', localTime);
-    await this.drawStageLayers('characters', line.start + localTime);
+    await this.drawStageLayers(false, line.start + localTime);
 
     if (!this.hideDialogue && !(line.state.cg && line.state.cgPresentation?.hideTextbox)) {
       const presentationType = line.type === 'dice' ? ['system:dice','screen.presentation'] as const
@@ -1834,7 +1869,7 @@ export class CanvasStageRenderer {
       const uiFx = this.nodeEffects(line, presentationType[0], presentationType[1]);
       await this.withEffects(uiFx.effects, () => this.drawDialogueAndBanner(line, progress, localTime), line, localTime, uiFx.ambient);
     }
-    await this.drawStageLayers('top', line.start + localTime);
+    await this.drawStageLayers(true, line.start + localTime);
     this.drawPluginLayer('screen', line, localTime, {});
     if (line.transition === 'fade' && localTime < 0.42) {
       const transitionFx = this.nodeEffects(line, 'fx:transition', 'screen.fx');
@@ -1874,7 +1909,7 @@ export class CanvasStageRenderer {
       const localTime = Math.max(0, line.duration - 0.001);
       const kind = line.type === 'dice' ? ['system:dice', 'screen.presentation'] as const : line.type === 'wheel' ? ['system:wheel', 'screen.presentation'] as const : line.type === 'hitpoint' ? ['system:hitpoint', 'screen.presentation'] as const : ['ui:dialogue', 'screen.dialogue'] as const;
       const fx = this.nodeEffects(line, kind[0], kind[1]);
-      await this.withEffects(fx.effects, () => this.drawDialogue({ ...line, textEffect: 'all' }, 1, localTime), line, localTime, fx.ambient);
+      await this.withEffects(fx.effects, () => this.drawPosedDialogue({ ...line, textEffect: 'all' }, 1, localTime), line, localTime, fx.ambient);
     } finally { this.ctx = previous; }
     return true;
   }

@@ -219,3 +219,8 @@ body.studio-shell .panel.center .stage-wrap{width:min(100%,85.333vh,924px);margi
 .track-rename{width:48px;font-size:11px;padding:1px 3px}
 .layer-row .add-track{justify-self:start;margin:4px 0}
 .layer-row{grid-template-columns:60px minmax(0,1fr)}
+/* 对话框 row: the textbox itself as a layer */
+.layer-lane.track.dialogue-track{background:repeating-linear-gradient(135deg,rgba(240,185,91,.06) 0 8px,rgba(240,185,91,.02) 8px 16px)}
+.layer-row-label.dialogue-label{color:#f0c27a;font-weight:600}
+.layer-clip.dialogue-clip{background:#8a6a2e;color:#fff6e3}
+.layer-stage-box.dialogue{outline-color:#f0c27a}

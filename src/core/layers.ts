@@ -37,7 +37,8 @@ export interface LayerFrame {
   mask: 'rect' | 'circle';
 }
 
-export type LayerKind = 'image';
+/** `dialogue`: not a picture — a clip on the 对话框 row that moves, scales, fades or hides the textbox. */
+export type LayerKind = 'image' | 'dialogue';
 /** `characters`: above the characters, under the textbox. `top`: over everything, textbox included. */
 export type LayerZ = 'characters' | 'top';
 
@@ -68,6 +69,8 @@ export interface StageLayer {
 }
 
 export interface ResolvedLayer extends Omit<StageLayer, 'start' | 'end' | 'keyframes'> {
+  /** Drawn after (in front of) the textbox: its track sits above the 对话框 row (or the old `z: 'top'`). */
+  front?: boolean;
   start: number;
   end: number;
   keyframes: Array<Partial<LayerPose> & { time: number; curve: string }>;
@@ -76,6 +79,10 @@ export interface ResolvedLayer extends Omit<StageLayer, 'start' | 'end' | 'keyfr
 export const DEFAULT_LAYER_POSE: LayerPose = { x: 0.72, y: 0.3, width: 0.34, opacity: 1, rotation: 0 };
 export const DEFAULT_LAYER_FRAME: LayerFrame = { radius: 10, borderWidth: 3, borderColor: '#ffffff', shadow: true, mask: 'rect' };
 export interface LayerTrack { key: string; label: string }
+/** The textbox's own row. It cannot be deleted; rows above it draw in front of the textbox. */
+export const DIALOGUE_TRACK: LayerTrack = { key: 'dialogue', label: '对话框' };
+/** A dialogue clip's pose: x / y are offsets from where the textbox normally sits, width is its scale. */
+export const DIALOGUE_POSE: LayerPose = { x: 0, y: 0, width: 1, opacity: 1, rotation: 0 };
 /** Timeline rows, top row first. The top row is drawn in front, like an editor's layer stack. */
 export const LAYER_TRACKS: ReadonlyArray<LayerTrack> = [
   { key: 'emote', label: '漫符' }, { key: 'pip', label: '画中画' }, { key: 'image', label: '图片' }, { key: 'extra', label: '更多' }
@@ -94,6 +101,8 @@ export function layerTracks(project: { layerTracks?: LayerTrack[] | null; layers
     const key = String(track?.key ?? '').trim();
     if (key && !tracks.some(t => t.key === key)) tracks.push({ key, label: String(track.label || key) });
   }
+  // Older projects have no 对话框 row: put it on top, which is where the textbox always drew.
+  if (!tracks.some(t => t.key === DIALOGUE_TRACK.key)) tracks.unshift({ ...DIALOGUE_TRACK });
   for (const layer of project.layers ?? []) {
     const key = String(layer.track || 'pip');
     if (!tracks.some(t => t.key === key)) tracks.push({ key, label: LAYER_TRACKS.find(t => t.key === key)?.label ?? key });
@@ -109,14 +118,16 @@ export function normalizeLayer(raw: Partial<StageLayer> & { id: string }): Stage
     lineId: String(a?.lineId ?? ''),
     offset: a?.offset === null || (a?.offset === undefined && fallbackEnd) ? null : Math.max(0, finite(a?.offset, 0))
   });
-  const base = { ...DEFAULT_LAYER_POSE, ...(raw.base ?? {}) };
+  const dialogue = raw.kind === 'dialogue';
+  const base = { ...(dialogue ? DIALOGUE_POSE : DEFAULT_LAYER_POSE), ...(raw.base ?? {}) };
+  const track = dialogue ? DIALOGUE_TRACK.key : String(raw.track ?? 'pip') === DIALOGUE_TRACK.key ? 'pip' : String(raw.track ?? 'pip');
   const frame = { ...DEFAULT_LAYER_FRAME, ...(raw.frame ?? {}) };
   return {
     id: raw.id,
     name: String(raw.name ?? '图层'),
-    kind: 'image',
-    assetId: raw.assetId ?? null,
-    track: String(raw.track ?? 'pip'),
+    kind: dialogue ? 'dialogue' : 'image',
+    assetId: dialogue ? null : raw.assetId ?? null,
+    track,
     z: raw.z === 'top' ? 'top' : 'characters',
     start: anchor(raw.start, false),
     end: anchor(raw.end, true),
@@ -126,7 +137,7 @@ export function normalizeLayer(raw: Partial<StageLayer> & { id: string }): Stage
     fadeOut: clamp(finite(raw.fadeOut, 0), 0, 10),
     keyframes: (raw.keyframes ?? []).map(k => ({ ...k, id: String(k.id), at: anchor(k.at, false), curve: typeof k.curve === 'string' ? k.curve : 'easeInOut' })),
     ...(raw.hidden ? { hidden: true } : {}),
-    ...(raw.emote && LAYER_EMOTES.some(e => e.key === raw.emote) ? { emote: raw.emote } : {}),
+    ...(!dialogue && raw.emote && LAYER_EMOTES.some(e => e.key === raw.emote) ? { emote: raw.emote } : {}),
     ...(raw.follow ? { follow: String(raw.follow) } : {}),
     ...(raw.speed !== undefined && Number.isFinite(Number(raw.speed)) && Number(raw.speed) !== 1 ? { speed: clamp(Number(raw.speed), 0.1, 8) } : {}),
     ...(raw.loop === false ? { loop: false } : {})
@@ -155,18 +166,47 @@ export function resolveLayers(layers: readonly StageLayer[] | undefined, lines: 
   const out: Array<ResolvedLayer & { order: number }> = [];
   for (const [order, raw] of (layers ?? []).entries()) {
     const layer = normalizeLayer(raw);
-    if (layer.hidden || (!layer.assetId && !layer.emote)) continue;
-    const start = anchorTime(layer.start, lines), end = anchorTime(layer.end, lines);
-    if (start === null || end === null || end <= start) continue;
-    const keyframes = layer.keyframes
-      .map(k => ({ ...pick(k), time: anchorTime(k.at, lines), curve: k.curve }))
-      .filter((k): k is Partial<LayerPose> & { time: number; curve: string } => k.time !== null && k.time >= start && k.time <= end)
-      .sort((a, b) => a.time - b.time);
-    out.push({ ...layer, start, end, keyframes, order });
+    if (layer.kind === 'dialogue' || layer.hidden || (!layer.assetId && !layer.emote)) continue;
+    const resolved = resolveTimes(layer, lines);
+    if (resolved) out.push({ ...resolved, order });
   }
   // Draw order: bottom track first, top track last (in front); inside a track, later layers are in front.
   const rank = (key: string) => { const at = tracks.findIndex(t => t.key === key); return at < 0 ? tracks.length : at; };
-  return out.sort((a, b) => rank(b.track) - rank(a.track) || a.order - b.order).map(({ order: _order, ...layer }) => layer);
+  const dialogueRank = rank(DIALOGUE_TRACK.key);
+  return out.sort((a, b) => rank(b.track) - rank(a.track) || a.order - b.order)
+    .map(({ order: _order, ...layer }) => ({ ...layer, front: rank(layer.track) < dialogueRank || layer.z === 'top' }));
+}
+
+function resolveTimes(layer: StageLayer, lines: ReadonlyArray<{ lineId: string; start: number; duration: number }>): ResolvedLayer | null {
+  const start = anchorTime(layer.start, lines), end = anchorTime(layer.end, lines);
+  if (start === null || end === null || end <= start) return null;
+  const keyframes = layer.keyframes
+    .map(k => ({ ...pick(k), time: anchorTime(k.at, lines), curve: k.curve }))
+    .filter((k): k is Partial<LayerPose> & { time: number; curve: string } => k.time !== null && k.time >= start && k.time <= end)
+    .sort((a, b) => a.time - b.time);
+  return { ...layer, start, end, keyframes };
+}
+
+/** Clips on the 对话框 row with times resolved, in array order (a later clip wins where two overlap). */
+export function resolveDialogueClips(layers: readonly StageLayer[] | undefined, lines: ReadonlyArray<{ lineId: string; start: number; duration: number }>): ResolvedLayer[] {
+  const out: ResolvedLayer[] = [];
+  for (const raw of layers ?? []) {
+    if (raw.kind !== 'dialogue') continue;
+    const layer = normalizeLayer(raw);
+    if (layer.hidden) continue;
+    const resolved = resolveTimes(layer, lines);
+    if (resolved) out.push(resolved);
+  }
+  return out;
+}
+
+/** The textbox's pose at `time`: offsets / scale / opacity from the clip covering it, or null (untouched). */
+export function dialoguePoseAt(clips: readonly ResolvedLayer[] | undefined, time: number): LayerPose | null {
+  for (let i = (clips?.length ?? 0) - 1; i >= 0; i--) {
+    const pose = layerPoseAt(clips![i]!, time);
+    if (pose) return pose;
+  }
+  return null;
 }
 
 function pick(k: Partial<LayerPose>): Partial<LayerPose> {
