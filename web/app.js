@@ -677,7 +677,7 @@ function renderCharacters() {
     searchWrap.append(accentInput);
 
     const strengthWrap = document.createElement('label');
-    strengthWrap.innerHTML = '<span>口音强度</span><small>仅表达演出意图；provider 可忽略</small>';
+    strengthWrap.innerHTML = '<span>口音强度</span><small>只是给模型的提示，不保证生效</small>';
     const strength = document.createElement('select');
     strength.innerHTML = '<option value="off">关闭</option><option value="light">轻微</option><option value="natural">自然</option><option value="strong">明显</option>';
     strength.value = selection?.strength ?? 'natural';
@@ -695,7 +695,10 @@ function renderCharacters() {
     results.className = 'accent-results';
     const details = document.createElement('div');
     details.className = 'accent-details';
-    accentArea.append(controls, results, details);
+    const accentLimit = document.createElement('div');
+    accentLimit.className = 'warning-note';
+    accentLimit.innerHTML = '<b>效果有限：</b>克隆出来的声音基本保留参考音频里那个人的原生口音，这里的设置只是一句提示。只有“实验：克隆 + 情绪”模式（情绪桥）会把它交给模型，而且多半压不过参考音频；稳定克隆完全不用它。想换口音，最可靠的是换一段带这种口音的参考音频。';
+    accentArea.append(controls, accentLimit, results, details);
 
     const voiceArea = document.createElement('div');
     voiceArea.className = 'voice-area stack';
