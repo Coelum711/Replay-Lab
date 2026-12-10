@@ -1,26 +1,11 @@
 /**
- * Audio-only dubbing desk: a list of lines voiced one by one through the emotion bridge,
- * without a project, stage or timeline. Pure helpers live here; the page is web/dub.js.
+ * Audio-only dubbing window (web/dub.js): adds script rows to the open project and exports
+ * voiced lines as WAV files, one per line or merged with a pause between them.
  */
 import { parseActingTag } from '../importers/story-script.js';
 import { decodeWav, encodeWav, joinSegments, trimSilence, type MonoPcm } from './segment-audio.js';
 
 export type DubStrength = 'subtle' | 'natural' | 'strong';
-
-export interface DubLine {
-  id: string;
-  speaker: string;
-  text: string;
-  /** Voicebox clone profile used as the reference voice. */
-  voiceId?: string;
-  /** Model prompt of an ACTING_PRESETS entry, or '' for none. */
-  actingPreset?: string;
-  actingStrength?: DubStrength;
-  instruct?: string;
-  /** Bridge language code (zh, en, ja …) or 'auto'. */
-  language?: string;
-  seed?: number;
-}
 
 export interface DubScriptRow { speaker: string; text: string; actingPreset?: string; actingStrength?: DubStrength; instruct?: string; }
 
@@ -31,7 +16,7 @@ export interface DubScriptRow { speaker: string; text: string; actingPreset?: st
 export function parseDubScript(input: string): DubScriptRow[] {
   const rows: DubScriptRow[] = [];
   for (const original of input.replace(/\r/g, '').split('\n')) {
-    const row = original.replace(/ /g, ' ').trim();
+    const row = original.replace(/\u00a0/g, ' ').trim();
     if (!row) continue;
     const match = row.match(/^([^:：]{1,50})\s*[:：]\s*(.+)$/);
     if (!match) { rows.push({ speaker: '', text: row }); continue; }
@@ -45,18 +30,8 @@ export function parseDubScript(input: string): DubScriptRow[] {
   return rows;
 }
 
-/** The instruct string the voice workbench sends for a line's emotion settings. */
-export function dubInstruct(line: Pick<DubLine, 'actingPreset' | 'actingStrength' | 'instruct'>): string {
-  return [line.actingPreset && `${line.actingStrength || 'natural'} intensity: ${line.actingPreset}`, line.instruct?.trim()].filter(Boolean).join('. ');
-}
-
-/** Everything that changes the generated audio; a take is stale once this differs. */
-export function dubFingerprint(line: DubLine): string {
-  return JSON.stringify([line.text.trim(), line.voiceId || '', dubInstruct(line), line.language || 'auto', Number.isInteger(line.seed) ? line.seed : null]);
-}
-
 /** `003_亚瑟_你好啊.wav`: numbered so a folder sorts in script order. */
-export function dubFileName(index: number, line: Pick<DubLine, 'speaker' | 'text'>): string {
+export function dubFileName(index: number, line: { speaker: string; text: string }): string {
   const clean = (value: string, max: number) => Array.from(value.replace(/[\p{P}\p{S}\p{C}]/gu, '').trim().replace(/\s+/g, '_')).slice(0, max).join('');
   const parts = [String(index + 1).padStart(3, '0'), clean(line.speaker, 16), clean(line.text, 16)].filter(Boolean);
   return parts.join('_') + '.wav';
