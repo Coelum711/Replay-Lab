@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay Lab · 情绪桥配音</title>
+<link rel="stylesheet" href="./studio-theme.css">
+<style>
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh}
+.boot-guard{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:120;width:min(720px,calc(100vw - 24px));padding:10px 12px;border:1px solid #665c35;border-radius:10px;background:#211e13}
+.dub-shell{max-width:1180px;margin:0 auto;padding:18px 24px 60px;display:flex;flex-direction:column;gap:14px}
+.card{padding:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stack{display:flex;flex-direction:column;gap:8px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+label.inline{flex-direction:row;align-items:center;gap:6px}
+button{padding:6px 12px;cursor:pointer}button.small{padding:3px 8px;font-size:12px}button.danger{border-color:#6b3b3f}
+button:disabled{opacity:.5;cursor:default}
+.grow{flex:1}
+.dub-status{font-size:12px;padding:2px 8px;border-radius:6px;background:#24262e;border:1px solid #3f424d}
+.dub-status.ok{color:#a8d5be;background:#26352f;border-color:#3b5146}.dub-status.bad{color:var(--bad);border-color:#6b3b3f}.dub-status.warn{color:var(--warn);border-color:#6b5a3b}
+.dub-line{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.dub-line.selected{border-color:#8b80a7}
+.dub-line .num{font-variant-numeric:tabular-nums;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:6px}
+.dub-fields{display:grid;grid-template-columns:120px minmax(160px,1.3fr) 110px 120px 90px 120px;gap:8px}
+.dub-fields .wide{grid-column:1 / -1}
+.dub-fields textarea{min-height:44px;resize:vertical}
+.dub-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.dub-actions audio{height:30px;max-width:320px}
+.dub-error{color:var(--bad);font-size:12px;white-space:pre-wrap}
+#dubScript{width:100%;min-height:90px;resize:vertical}
+.toolbar{position:sticky;top:0;z-index:10;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line)}
+@media(max-width:900px){.dub-fields{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="app-bar">
+  <a class="app-brand" href="./studio.html" id="dubBrand"><img src="../desktop/assets/mark.svg" alt=""><span>Replay Lab</span><small>DUB</small></a>
+  <strong>情绪桥配音 · 纯音频</strong>
+  <div class="app-bar-right"><span class="muted">不涉及画面和工程，只生成、试听、导出 WAV</span></div>
+</header>
+<div id="bootGuard" class="boot-guard" role="alert" aria-live="assertive">配音页正在加载…</div>
+<script src="./boot-guard.js" data-page="配音页"></script>
+<main class="dub-shell">
+  <section class="card stack">
+    <div class="row"><strong>连接</strong><span id="dubBridgeState" class="dub-status">未检查</span><span class="grow"></span></div>
+    <div class="row">
+      <label>Voicebox 地址<input id="voiceboxEndpoint" value="http://127.0.0.1:17493" style="width:220px"></label>
+      <label>情绪桥地址<input id="bridgeEndpoint" value="http://127.0.0.1:17494" style="width:220px"></label>
+      <button id="dubCheck" type="button">检查情绪桥并读取声音</button>
+    </div>
+    <div id="dubBridgeDetail" class="muted">情绪桥需要先运行 START_VOICE_BRIDGE.command，并保持 Voicebox 打开。情绪桥一次只生成一句，使用 1.7B 模型。口音主要由参考音决定，这里不提供口音提示。</div>
+  </section>
+
+  <section class="card stack">
+    <div class="row"><strong>新句子的默认值</strong></div>
+    <div class="row">
+      <label>声音（参考音）<select id="dubDefaultVoice"></select></label>
+      <label>语言<select id="dubDefaultLanguage"></select></label>
+      <label>合并时句间停顿（秒）<input id="dubGap" type="number" min="0" max="5" step="0.1" value="0.6" style="width:90px"></label>
+    </div>
+    <details>
+      <summary>贴一段剧本</summary>
+      <div class="stack" style="margin-top:8px">
+        <textarea id="dubScript" placeholder="每行一句。可写成：&#10;亚瑟：你来晚了。&#10;亚瑟[压着火气|明显|最后一个词加重]：我等了你整整一夜。&#10;没有“角色：”的行也会作为一句。"></textarea>
+        <div class="row"><button id="dubAddScript" type="button" class="primary">按行加入列表</button><span class="muted">同一角色会沿用你上次给他选的声音；情绪写法和制作页台本一样。</span></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="toolbar stack">
+    <div class="row">
+      <button id="dubAddLine" type="button">＋ 加一句</button>
+      <label class="inline"><input id="dubSelectAll" type="checkbox">全选</label>
+      <span id="dubCount" class="muted"></span>
+      <span class="grow"></span>
+      <button id="dubGenerateSelected" type="button" class="primary">生成选中</button>
+      <button id="dubGenerateMissing" type="button">生成全部未完成</button>
+      <button id="dubStop" type="button" class="danger" hidden>停止</button>
+    </div>
+    <div class="row">
+      <button id="dubPreviewMerged" type="button">试听选中合并</button>
+      <button id="dubExportSelectedEach" type="button">分别导出选中</button>
+      <button id="dubExportSelectedMerged" type="button">合并导出选中</button>
+      <button id="dubExportAllEach" type="button">分别导出全部</button>
+      <button id="dubExportAllMerged" type="button">合并导出全部</button>
+      <audio id="dubMergedAudio" controls hidden></audio>
+    </div>
+    <div id="dubMessage" class="muted" aria-live="polite"></div>
+  </section>
+
+  <section id="dubLines" class="stack" aria-label="台词列表"></section>
+</main>
+<script type="module" src="./dub.js"></script>
+</body>
+</html>

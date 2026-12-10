@@ -43,6 +43,7 @@ if(studio){
   $('homeScript').onclick=()=>{editor();$('importDetails').open=true;$('logInput').focus();};
   $('homeStage').onclick=()=>{editor();$('layoutMode').value='stage';$('layoutMode').dispatchEvent(new Event('change',{bubbles:true}));};
   $('homeVoice').onclick=voice;
+  $('homeDub').onclick=()=>window.open('./dub.html','replaylab-dub');
   $('appSave').onclick=save;
   $('homeRestoreRecovery').onclick=()=>{editor();$('restoreRecovery').click();};
   $('homeViewRecovery').onclick=()=>{editor();$('recoveryBar').scrollIntoView({block:'center'});};
