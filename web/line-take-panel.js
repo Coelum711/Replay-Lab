@@ -63,6 +63,41 @@ async function pump() {
 }
 let objectUrl = null;
 
+/** 'running', a 1-based queue position, or null. */
+export function voiceQueueState(lineId) { if (runningLineId === lineId) return 'running'; const index = queuedIndex(lineId); return index >= 0 ? index + 1 : null; }
+
+/** Queues a job that makes a new version: the current one is archived first and restored on failure. */
+function queueVoiceJob({ project, line, workspace, onChanged, clearAudio }, produce) {
+  if (runningLineId === line.id || queuedIndex(line.id) >= 0) return false;
+  if (!workspace) throw new Error('请先连接工程文件夹');
+  queue.push({ line, onChanged, run: async () => {
+    const known = new Set(project.assets.map(asset => asset.id));
+    const archived = archiveActiveTake(project, line);
+    try {
+      const prepared = await produce();
+      if (!prepared?.ttsResult) throw new Error('这句没有可生成的语音，可能绑定了手工音频。');
+      const { notice, ...speech } = prepared;
+      await persistGeneratedSpeech(workspace, project, line, speech);
+      clearAudio(line.audioAssetId);
+      return notice;
+    } catch (error) {
+      if (archived && !known.has(archived.id)) project.assets.splice(project.assets.indexOf(archived), 1);
+      throw error;
+    }
+  } });
+  messages.delete(line.id);
+  emit();
+  onChanged(false);
+  void pump();
+  return true;
+}
+
+/** Same as the panel's 生成 / 重 roll button, for batch use (e.g. the dubbing window). */
+export function queueLineGeneration(context) {
+  const { project, line } = context;
+  return queueVoiceJob(context, () => prepareLineSpeech(project, line, { tts: registry(), translate: false, synthesize: true, regenerateGeneratedAudio: true }));
+}
+
 /** Single-line take controls inside the Studio workbench: re-roll, listen, choose, and set this line's BGM. */
 const voiceboxUrl = () => endpoint('voiceboxEndpoint', 'http://127.0.0.1:17493');
 async function voiceboxJson(path, options) {
@@ -250,29 +285,10 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
     else { objectUrl = URL.createObjectURL(source); audio.src = objectUrl; }
     audio.play().catch(() => {});
   };
-  /** Queues a job that makes a new version: the current one is archived first and restored on failure. */
   const enqueue = produce => {
     if (busy) return;
     if (!workspace) { show('请先连接工程文件夹', 'error'); return; }
-    queue.push({ line, onChanged, run: async () => {
-      const known = new Set(project.assets.map(asset => asset.id));
-      const archived = archiveActiveTake(project, line);
-      try {
-        const prepared = await produce();
-        if (!prepared?.ttsResult) throw new Error('这句没有可生成的语音，可能绑定了手工音频。');
-        const { notice, ...speech } = prepared;
-        await persistGeneratedSpeech(workspace, project, line, speech);
-        clearAudio(line.audioAssetId);
-        return notice;
-      } catch (error) {
-        if (archived && !known.has(archived.id)) project.assets.splice(project.assets.indexOf(archived), 1);
-        throw error;
-      }
-    } });
-    messages.delete(line.id);
-    emit();
-    onChanged(false);
-    void pump();
+    queueVoiceJob({ project, line, workspace, onChanged, clearAudio }, produce);
   };
   const roll = () => enqueue(() => prepareLineSpeech(project, line, { tts: registry(), translate: false, synthesize: true, regenerateGeneratedAudio: true }));
   const choose = async take => {
@@ -385,6 +401,7 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
   renderPitchCurve(card, context);
   renderVoiceChoice(card, { element, line, character, show, onEdit, rerender: () => onChanged(false), project, resolveAsset, active });
 
+  if (!setBgm) { host.append(card); return; }
   const music = element('div', { className: 'row' });
   const label = element('label', { textContent: '从这句开始的 BGM ' });
   const select = element('select', { innerHTML: bgmOptions });

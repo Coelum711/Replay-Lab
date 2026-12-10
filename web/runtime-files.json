@@ -99,6 +99,7 @@
     "renderers/types.js",
     "renderers/vnve.js",
     "renderers/window-skin.js",
+    "speech/dub.js",
     "speech/index.js",
     "speech/job.js",
     "speech/pause.js",

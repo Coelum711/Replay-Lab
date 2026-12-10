@@ -13,7 +13,7 @@ const ACTING_STRENGTHS: Record<string, 'subtle' | 'natural' | 'strong'> = {
 };
 
 /** `角色[情绪|强度|补充指令]：台词`: known emotions use the menu preset, other words go to the model as written. */
-function parseActingTag(tag: string): NonNullable<NonNullable<ReplayLine['speech']>['acting']> {
+export function parseActingTag(tag: string): NonNullable<NonNullable<ReplayLine['speech']>['acting']> {
   // An empty preset stops the character's default emotion leaking into a tagged line.
   const acting: NonNullable<NonNullable<ReplayLine['speech']>['acting']> = { actingPreset: '' };
   const notes: string[] = [];

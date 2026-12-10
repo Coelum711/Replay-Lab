@@ -52,6 +52,7 @@ async function start(){
     win.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(APP_ORIGIN+'/web/')){event.preventDefault();if(safeExternal(url))void shell.openExternal(url);}});
     win.webContents.setWindowOpenHandler(({url,frameName})=>{
       if(url===APP_ORIGIN+'/web/index.html')return {action:'allow',overrideBrowserWindowOptions:{width:1100,height:850,minWidth:760,minHeight:600,title:'Replay Lab · 声音',backgroundColor:'#17191f',titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',webPreferences}};
+      if(url===APP_ORIGIN+'/web/dub.html')return {action:'allow',overrideBrowserWindowOptions:{width:1180,height:860,minWidth:760,minHeight:600,title:'Replay Lab · 情绪桥配音',backgroundColor:'#17191f',titleBarStyle:process.platform==='darwin'?'hiddenInset':'default',webPreferences}};
       if(url===APP_ORIGIN+'/web/studio.html'){revealMain();return {action:'deny'};}
       try{if(safeExternal(url))void shell.openExternal(url);}catch{}
       return {action:'deny'};

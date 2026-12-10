@@ -43,6 +43,8 @@ if(studio){
   $('homeScript').onclick=()=>{editor();$('importDetails').open=true;$('logInput').focus();};
   $('homeStage').onclick=()=>{editor();$('layoutMode').value='stage';$('layoutMode').dispatchEvent(new Event('change',{bubbles:true}));};
   $('homeVoice').onclick=voice;
+  // The dubbing window is its own tool: it never opens or edits a project.
+  $('homeDub').onclick=()=>window.open('./dub.html','replaylab-dub');
   $('appSave').onclick=save;
   $('homeRestoreRecovery').onclick=()=>{editor();$('restoreRecovery').click();};
   $('homeViewRecovery').onclick=()=>{editor();$('recoveryBar').scrollIntoView({block:'center'});};

@@ -7,3 +7,4 @@ export * from './prosody.js';
 export * from './takes.js';
 export * from './segments.js';
 export * from './segment-audio.js';
+export * from './dub.js';
