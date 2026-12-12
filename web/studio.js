@@ -4,6 +4,7 @@ import { renderAnimationWorkbench } from './animation-workbench.js';
 import { exportLinesForRpgMaker } from './rpgmaker-export.js';
 import { exportVoicePack, voiceFileVersion } from './voice-pack-export.js';
 import { describeVoiceTally } from './voice-folder.js';
+import { installHelpTips } from './help-tips.js';
 import { loadProjectPlugins, forgetPluginApprovals, STARTER_PLUGIN } from './plugin-loader.js';
 import { exportForEditors } from './edit-export.js';
 import { SceneViewportController } from './scene-viewport-controller.js';
@@ -1801,6 +1802,7 @@ $('#layoutMode').onchange=e=>setLayoutMode(e.target.value);
 $('#resetLayout').onclick=()=>{uiPrefs.leftWidth=310;uiPrefs.rightWidth=390;uiPrefs.layout='edit';applyLayoutPrefs();saveUiPrefs()};
 setupWorkbenchLayout();bindSplitter('#splitLeft','left');bindSplitter('#splitRight','right');applyLayoutPrefs();initStageMiniPreview();
 $('#advancedToggle').onchange=e=>setAdvancedUi(e.target.checked);bindDisclosurePrefs();setAdvancedUi(uiPrefs.advanced);const initialView=(uiPrefs.activeView==='mediaDefs'&&!uiPrefs.advanced)?'script':uiPrefs.activeView;setContentView(initialView,{persist:false});
+installHelpTips();
 window.__replayLabMarkBootReady?.();
 void initRecovery().catch(error=>{console.error('Studio initialization failed',error);const status=$('#importStatus');if(status)status.textContent=`启动后的工程初始化失败：${error?.message||error}`});
 

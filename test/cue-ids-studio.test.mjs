@@ -36,6 +36,13 @@ test('Studio writes 台词 IDs back into a pasted script and finds edited lines 
   assert.deepEqual(rowTexts(),['你听说过潜鸟吗？','没有。']);
   assert.deepEqual(rowCueIds(),['L0001','L0002']);
 
+  // Polishing a line in the app keeps its ID: only a re-import matches lines to IDs again.
+  $('textEdit').value='你听说过潜鸟的叫声吗？';$('textEdit').dispatchEvent(new w.Event('input',{bubbles:true}));$('textEdit').dispatchEvent(new w.Event('change',{bubbles:true}));
+  $('speechTextEdit').value='潜鸟の声、聞いたことある？';$('speechTextEdit').dispatchEvent(new w.Event('change',{bubbles:true}));await tick(20);
+  assert.deepEqual(rowTexts(),['你听说过潜鸟的叫声吗？','没有。']);
+  assert.deepEqual(rowCueIds(),['L0001','L0002']);
+  assert.equal($('inspectorCueId').textContent,'L0001');
+
   // A line added in the editor gets the next ID, never a used one.
   $('addLine').click();await tick(20);
   assert.deepEqual(rowCueIds(),['L0001','L0003','L0002']);
@@ -49,4 +56,15 @@ test('Studio writes 台词 IDs back into a pasted script and finds edited lines 
   $('cueIdPrefix').value='第二话';$('applyCueIdPrefix').click();
   assert.match($('voicePackStatus').textContent,/英文字母开头/);
   assert.deepEqual(rowCueIds(),['E2_0001','E2_0003','E2_0002']);
+
+  // The circled i beside a module floats its how-to; inside the checkbox label it does not tick the box.
+  const before=$('writeCueIdsToScript').checked;
+  w.document.querySelector('[data-help="cue-ids"]').click();
+  assert.equal($('helpPop').hidden,false);
+  assert.match($('helpPop').textContent,/台词 ID/);
+  assert.equal($('writeCueIdsToScript').checked,before);
+  w.document.querySelector('[data-help="voice-pack"]').click();
+  assert.match($('helpPop').textContent,/导出配音包/);
+  w.document.body.click();
+  assert.equal($('helpPop').hidden,true);
 });

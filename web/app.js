@@ -4,6 +4,7 @@ import {createProsodyEditor} from './prosody-editor.js';
 import {referenceAudio,withTemporaryReference} from './reference-take.js';
 import {createTranslationBridge} from './translation-bridge-controller.js';
 import {createVoiceReview} from './voice-review-controller.js';
+import {installHelpTips} from './help-tips.js';
 import {
   createDefaultImporterRegistry,
   compilePerformance,
@@ -1452,5 +1453,6 @@ prosodyEditor=createProsodyEditor({
 renderCharacters();
 renderLineSelect();
 compile();
+installHelpTips();
 window.__replayLabMarkBootReady?.();
 try{window.opener?.postMessage({type:'replaylab:voice-ready'},location.origin);}catch{}
