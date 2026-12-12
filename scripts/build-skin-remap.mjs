@@ -19,8 +19,9 @@ const SCOPE = ':root:not([data-skin="classic"])';
 const PAGES = [
   { out: 'web/skin-remap-studio.css', sources: ['web/studio.html', 'web/studio-theme.css'] },
   { out: 'web/skin-remap-voice.css', sources: ['web/index.html', 'web/studio-theme.css'] },
-  // The dub-only window (web/dub.html) gets its remap as soon as the page exists.
-  { out: 'web/skin-remap-dub.css', sources: ['web/dub.html', 'web/studio-theme.css'], optional: true },
+  // The dub-only window (web/dub.html) gets its remap as soon as the page exists. Its theme
+  // link comes before its own <style>, so the sources keep that order.
+  { out: 'web/skin-remap-dub.css', sources: ['web/studio-theme.css', 'web/dub.html'], optional: true },
 ];
 
 // selector → { property: role | null } for colours the heuristics would misread. null drops it.
@@ -270,7 +271,8 @@ async function sourceCss(path) {
 }
 
 for (const page of PAGES) {
-  if (page.optional && !(await readFile(new URL(page.sources[0], root)).then(() => true, () => false))) continue;
+  const present = await Promise.all(page.sources.map(source => readFile(new URL(source, root)).then(() => true, () => false)));
+  if (page.optional && present.includes(false)) continue;
   const stats = { rules: 0, mapped: 0 };
   const lines = [];
   for (const source of page.sources) {
