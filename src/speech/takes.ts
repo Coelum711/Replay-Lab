@@ -13,10 +13,13 @@ export function listVoiceTakes(project: ReplayProject, line: ReplayLine): MediaA
     .sort((a, b) => String(b.metadata?.archivedAt ?? '').localeCompare(String(a.metadata?.archivedAt ?? '')));
 }
 
-/** Stores the active generated take before it is replaced. Hand-imported audio is left alone. */
+/**
+ * Stores the active take before it is replaced: generated takes, and recordings imported by 台词 ID
+ * (so a re-roll after a voice actor's take keeps that take). Other hand-imported audio is left alone.
+ */
 export function archiveActiveTake(project: ReplayProject, line: ReplayLine): MediaAsset | null {
   const active = project.assets.find(asset => asset.id === line.audioAssetId);
-  if (!active?.sourcePath || !active.metadata?.generated) return null;
+  if (!active?.sourcePath || !(active.metadata?.generated || active.metadata?.importedByCueId)) return null;
   const existing = listVoiceTakes(project, line).find(take => take.sourcePath === active.sourcePath);
   if (existing) return existing;
   const { generatedLineId: _lineId, ...metadata } = active.metadata;

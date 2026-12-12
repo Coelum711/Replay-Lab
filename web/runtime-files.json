@@ -47,6 +47,7 @@
     "editor/script-rows.js",
     "editor/stage.js",
     "editor/structure.js",
+    "editor/voice-import.js",
     "exporters/edit-timeline.js",
     "exporters/index.js",
     "exporters/performance.js",

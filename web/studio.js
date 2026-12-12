@@ -2,7 +2,7 @@ import { StageDirectEditorController } from './stage-editor-controller.js';
 import { createSoundPicker } from './sound-picker.js';
 import { renderAnimationWorkbench } from './animation-workbench.js';
 import { exportLinesForRpgMaker } from './rpgmaker-export.js';
-import { exportVoicePack } from './voice-pack-export.js';
+import { exportVoicePack, voiceFileVersion } from './voice-pack-export.js';
 import { describeVoiceTally } from './voice-folder.js';
 import { loadProjectPlugins, forgetPluginApprovals, STARTER_PLUGIN } from './plugin-loader.js';
 import { exportForEditors } from './edit-export.js';
@@ -108,6 +108,7 @@ import {
   reimportScriptPreservingSetup,
   ensureCueIds, lineHasCueSlot, writeCueIdsIntoStoryScript,
   normalizeVoicePackFolder, normalizeCueIdPrefix, projectCueIdPrefix, renameCueIdPrefix, cueIdNumber, formatCueId, VOICE_STATUS_LABELS,
+  planVoiceImport, bindImportedVoice, isImportableVoiceFile,
   appendWheelHistoryToProject,
   VNReplayRuntime,
   parseDirectorCommand,
@@ -1460,6 +1461,53 @@ $('#exportVoicePack').onclick=async()=>{
     say(`${result.directory?`已导出到 ${result.directory}：`:'已下载：'}${describeVoiceTally(result.tally)}。清单 voice-manifest.csv / .json 列了 ${result.entries.length} 句（${counts}）${result.skipped.length?`；没导出：${result.skipped.join('、')}`:''}`);
   }catch(error){say(`导出失败：${error?.message||error}`)}
   finally{button.disabled=false}
+};
+/** 按 ID 导回配音: pick a folder, see what each recording would do, then bind. */
+let voiceImportPending=null;
+const VOICE_IMPORT_LABELS={add:'新配上',replace:'替换',['same-as-export']:'和导出时一样，跳过',['unknown-id']:'找不到这个 ID',['duplicate-id']:'同一个 ID 有多个文件，跳过'};
+function audioMimeFor(name){const ext=String(name).split('.').pop().toLowerCase();return ({wav:'audio/wav',mp3:'audio/mpeg',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',webm:'audio/webm'})[ext]||'application/octet-stream'}
+function durationOrNull(file){return Promise.race([probeDuration(file).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),3000))])}
+$('#importVoiceById').onclick=()=>{if(project)$('#voiceImportFiles').click()};
+$('#voiceImportFiles').onchange=async event=>{
+  const picked=[...event.target.files];event.target.value='';if(!project||!picked.length)return;
+  const say=text=>{$('#voicePackStatus').textContent=text};say('正在读取文件夹…');
+  if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
+  // webkitRelativePath starts with the picked folder's own name.
+  const files=picked.map(file=>({file,path:(file.webkitRelativePath||file.name).split('/').slice(file.webkitRelativePath?1:0).join('/')||file.name}));
+  let manifest=[];const manifestFile=files.find(item=>/^(?:[^/]+\/)?voice-manifest\.json$/i.test(item.path));
+  if(manifestFile){try{const lines=JSON.parse(await manifestFile.file.text())?.lines;if(Array.isArray(lines))manifest=lines}catch{}}
+  const entries=[];for(const item of files)entries.push({path:item.path,size:item.file.size,...(manifest.length&&isImportableVoiceFile(item.path)?{version:await voiceFileVersion(new Uint8Array(await item.file.arrayBuffer()))}:{})});
+  const plan=planVoiceImport(project,entries,manifest);
+  voiceImportPending={plan,owner:project,files:new Map(files.map(item=>[item.path,item.file]))};say('');renderVoiceImportPreview();
+};
+function renderVoiceImportPreview(){
+  const pending=voiceImportPending,host=$('#voiceImportPreview');host.hidden=!pending;if(!pending)return;
+  const {plan}=pending,count=action=>plan.rows.filter(row=>row.action===action).length;
+  const skipped=['same-as-export','unknown-id','duplicate-id'].filter(count).map(action=>`${VOICE_IMPORT_LABELS[action]} ${count(action)} 个`);
+  $('#voiceImportSummary').textContent=plan.add+plan.replace?`将新配上 ${plan.add} 句，替换 ${plan.replace} 句（原来的配音会留在这句的历史版本里，可以切回去）。${skipped.length?`另外：${skipped.join('，')}。`:''}${plan.ignored?`有 ${plan.ignored} 个文件不是音频或在备份 / 隐藏文件夹里，没看。`:''}${workspace?'':'还没连工程文件夹：导回的配音只在这次打开时有效。'}`:`没有能绑定的配音：文件名要正好是台词 ID，例如 L0042.wav。${skipped.length?skipped.join('，')+'。':''}`;
+  const list=$('#voiceImportList');list.replaceChildren(...plan.rows.slice(0,500).map(row=>{const item=document.createElement('li'),label=document.createElement('b');label.textContent=VOICE_IMPORT_LABELS[row.action];item.append(label,` ${row.lineId?`${row.id} ${row.character}：${row.text}`:row.id} ← ${row.path}`);return item}));
+  $('#confirmVoiceImport').disabled=!(plan.add+plan.replace);$('#confirmVoiceImport').textContent=`绑定 ${plan.add+plan.replace} 句`;
+}
+$('#cancelVoiceImport').onclick=()=>{voiceImportPending=null;renderVoiceImportPreview();$('#voicePackStatus').textContent='已取消导回'};
+$('#confirmVoiceImport').onclick=async()=>{
+  const pending=voiceImportPending;if(!pending)return;const say=text=>{$('#voicePackStatus').textContent=text};
+  if(pending.owner!==project){voiceImportPending=null;renderVoiceImportPreview();say('工程已经换了，请重新选择文件夹');return}
+  const rows=pending.plan.rows.filter(row=>row.action==='add'||row.action==='replace');$('#confirmVoiceImport').disabled=true;
+  let added=0,replaced=0;const failed=[];
+  for(const row of rows){
+    const line=project.lines.find(item=>item.id===row.lineId),file=pending.files.get(row.path);if(!line||!file)continue;
+    say(`正在导回 ${added+replaced+failed.length+1} / ${rows.length}`);
+    try{
+      const duration=await durationOrNull(file);
+      const asset={id:makeId('asset'),kind:'voice',name:file.name,mime:file.type||audioMimeFor(file.name),metadata:{importedFrom:row.path,importedAt:new Date().toISOString(),...(duration?{duration}:{})}};
+      runtimeFiles.set(asset.id,file);
+      if(workspace)await persistAssetFile(workspace,project,asset,file,`${assetDirectory('voice')}/${asset.id}_${sanitizePathPart(file.name)}`);
+      bindImportedVoice(project,line,asset,row.recordedText);row.action==='replace'?replaced++:added++;
+    }catch(error){failed.push(`${row.id}：${error?.message||error}`)}
+  }
+  voiceImportPending=null;renderVoiceImportPreview();
+  scheduleSave(`按 ID 导回 ${added+replaced} 句配音`,'voice-import-by-id');invalidateMediaCaches();compile();renderAll();
+  say(`已导回 ${added+replaced} 句：新配上 ${added}，替换 ${replaced}${replaced?'（原来的配音在历史版本里）':''}${failed.length?`；失败：${failed.join('、')}`:''}`);
 };
 $('#applyCueIdPrefix').onclick=()=>{
   if(!project)return;const say=text=>{$('#voicePackStatus').textContent=text};

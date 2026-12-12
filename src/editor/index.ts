@@ -17,5 +17,6 @@ export * from './camera.js';
 
 export * from './script-reimport.js';
 export * from './line-matching.js';
+export * from './voice-import.js';
 
 export * from './custom-object-takes.js';
