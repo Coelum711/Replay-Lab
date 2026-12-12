@@ -4,7 +4,7 @@ import { decodeFilterValue, filterCss } from '../core/filters.js';
  * rule-style transitions, colour grades and eyecatch cards. Everything is a pure function of
  * time so scrubbing and export render the same frame.
  */
-import type { ChapterCard, EmoteKind, ScreenFilterKind, TransitionEffect } from '../core/types.js';
+import type { ChapterCard, EmoteKind, LocationCaption, ScreenFilterKind, ScreenWeather, TransitionEffect } from '../core/types.js';
 import type { TextTagRange } from '../core/text-tags.js';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -266,6 +266,174 @@ export function drawChapterCard(ctx: CanvasRenderingContext2D, card: ChapterCard
     ctx.font = `500 ${subSize}px system-ui, "PingFang SC", sans-serif`; ctx.fillStyle = '#cfc6ea';
     ctx.fillText(card.subtitle, width / 2, height * 0.45 + titleSize * 1.25);
   }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- weather
+
+const wrap = (v: number, span: number) => ((v % span) + span) % span;
+
+/**
+ * Rain, snow, embers… as a pure function of `time` (absolute seconds), so scrubbing, preview
+ * and export agree and particles keep flowing across lines instead of restarting.
+ */
+export function drawWeather(ctx: CanvasRenderingContext2D, weather: ScreenWeather, time: number, width: number, height: number): void {
+  const t = Math.max(0, time - weather.since);
+  const k = clamp(weather.intensity, 0.05, 1), fadeIn = clamp(t / 0.8, 0, 1);
+  if (fadeIn <= 0) return;
+  const unit = Math.min(width, height) / 720;
+  ctx.save();
+  ctx.globalAlpha *= fadeIn;
+  ctx.lineCap = 'round';
+  switch (weather.kind) {
+    case 'rain': {
+      const count = Math.round(60 + 160 * k);
+      ctx.strokeStyle = 'rgba(200,214,235,.55)'; ctx.lineWidth = Math.max(1, 1.4 * unit);
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const speed = height * (1.7 + hash01(i * 3 + 1) * 0.9), len = (26 + 34 * hash01(i * 5 + 2)) * unit;
+        const y = wrap(hash01(i * 7 + 3) * height + t * speed, height + len * 2) - len;
+        const x = wrap(hash01(i * 11 + 4) * width * 1.3 - y * 0.18, width * 1.3) - width * 0.15;
+        ctx.moveTo(x, y); ctx.lineTo(x - len * 0.18, y + len);
+      }
+      ctx.stroke();
+      ctx.fillStyle = `rgba(30,40,60,${0.12 * k})`; ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'snow': case 'blizzard': {
+      const storm = weather.kind === 'blizzard';
+      const count = Math.round((storm ? 160 : 70) + (storm ? 200 : 120) * k);
+      ctx.fillStyle = 'rgba(255,255,255,.88)';
+      for (let i = 0; i < count; i++) {
+        const r = (1.2 + 2.8 * hash01(i * 13 + 1)) * unit * (storm ? 0.8 : 1);
+        const fall = height * (storm ? 0.45 + 0.4 * hash01(i * 3) : 0.07 + 0.08 * hash01(i * 3));
+        const drift = storm ? -width * (0.55 + 0.35 * hash01(i * 17)) : Math.sin(t * (0.6 + hash01(i * 19)) + i) * 22 * unit;
+        const y = wrap(hash01(i * 7 + 5) * height + t * fall, height + 20) - 10;
+        const x = wrap(hash01(i * 11 + 6) * width + (storm ? t * drift : drift), width + 20) - 10;
+        ctx.globalAlpha = fadeIn * (0.45 + 0.55 * hash01(i * 23));
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      if (storm) { ctx.globalAlpha = fadeIn; ctx.fillStyle = `rgba(225,232,245,${0.16 * k})`; ctx.fillRect(0, 0, width, height); }
+      break;
+    }
+    case 'embers': {
+      const count = Math.round(30 + 70 * k);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < count; i++) {
+        const life = 3 + 3 * hash01(i * 5), phase = wrap(t / life + hash01(i * 7), 1);
+        const x = hash01(i * 11) * width + Math.sin(t * 1.3 + i) * 30 * unit + phase * 60 * unit * (hash01(i * 13) - 0.3);
+        const y = height * (1.05 - phase * 1.15);
+        const r = (1.5 + 2.5 * hash01(i * 17)) * unit, flicker = 0.55 + 0.45 * Math.sin(t * 9 + i * 1.7);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+        g.addColorStop(0, `rgba(255,210,120,${flicker})`); g.addColorStop(0.35, `rgba(255,120,40,${0.6 * flicker})`); g.addColorStop(1, 'rgba(255,60,20,0)');
+        ctx.globalAlpha = fadeIn * Math.sin(Math.PI * phase);
+        ctx.fillStyle = g; ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+      }
+      break;
+    }
+    case 'dust': {
+      const count = Math.round(40 + 80 * k);
+      ctx.fillStyle = 'rgba(255,240,210,.7)';
+      for (let i = 0; i < count; i++) {
+        const x = wrap(hash01(i * 3) * width + t * (6 + 10 * hash01(i * 5)) * unit + Math.sin(t * 0.5 + i) * 12 * unit, width);
+        const y = wrap(hash01(i * 7) * height + Math.cos(t * 0.4 + i * 0.7) * 14 * unit - t * 3 * unit, height);
+        ctx.globalAlpha = fadeIn * (0.15 + 0.45 * Math.abs(Math.sin(t * 0.8 + i)));
+        ctx.beginPath(); ctx.arc(x, y, (0.8 + 1.8 * hash01(i * 11)) * unit, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case 'stars': {
+      const count = Math.round(30 + 60 * k);
+      ctx.fillStyle = '#fffbe6';
+      for (let i = 0; i < count; i++) {
+        const x = hash01(i * 3 + 7) * width, y = hash01(i * 5 + 9) * height * 0.75;
+        const tw = Math.max(0, Math.sin(t * (1.2 + 2 * hash01(i * 13)) + i * 2.1));
+        const r = (1 + 3.2 * hash01(i * 17)) * unit * (0.5 + 0.5 * tw);
+        ctx.globalAlpha = fadeIn * (0.25 + 0.75 * tw);
+        ctx.beginPath();
+        for (let j = 0; j < 8; j++) { const a = j * Math.PI / 4, rr = j % 2 ? r * 0.3 : r * 1.8; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+        ctx.closePath(); ctx.fill();
+      }
+      break;
+    }
+    case 'smoke': {
+      const count = Math.round(4 + 6 * k);
+      for (let i = 0; i < count; i++) {
+        const r = (160 + 220 * hash01(i * 3)) * unit;
+        const x = wrap(hash01(i * 5) * (width + r * 2) + t * (14 + 22 * hash01(i * 7)) * unit, width + r * 2) - r;
+        const y = height * (0.35 + 0.65 * hash01(i * 11)) + Math.sin(t * 0.3 + i) * 20 * unit;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(190,190,198,${0.05 + 0.07 * k})`); g.addColorStop(1, 'rgba(200,200,205,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- place caption
+
+/** Arknights-style place card: a small diamond mark, the place in bold and a thinner second line. Does not pause. */
+export function drawLocationCaption(ctx: CanvasRenderingContext2D, caption: LocationCaption, since: number, width: number, height: number): void {
+  if (since < 0 || since >= caption.duration) return;
+  const alpha = Math.min(clamp(since / 0.4, 0, 1), clamp((caption.duration - since) / 0.5, 0, 1));
+  if (alpha <= 0) return;
+  const slide = (1 - easeOutBack(clamp(since / 0.5, 0, 1))) * width * 0.02;
+  const titleSize = Math.round(width * 0.026), subSize = Math.round(width * 0.0135);
+  const x = width * 0.05 - slide, y = height * 0.085, mark = titleSize * 0.55;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `800 ${titleSize}px system-ui, "PingFang SC", sans-serif`;
+  const titleW = ctx.measureText(caption.title).width;
+  ctx.font = `500 ${subSize}px system-ui, "PingFang SC", sans-serif`;
+  const subW = caption.subtitle ? ctx.measureText(caption.subtitle).width : 0;
+  const boxW = Math.max(titleW, subW) + mark * 3.4 + titleSize, boxH = titleSize * (caption.subtitle ? 2.3 : 1.6);
+  const g = ctx.createLinearGradient(x, 0, x + boxW, 0);
+  g.addColorStop(0, 'rgba(8,10,16,.78)'); g.addColorStop(0.75, 'rgba(8,10,16,.55)'); g.addColorStop(1, 'rgba(8,10,16,0)');
+  ctx.fillStyle = g; ctx.fillRect(x, y, boxW, boxH);
+  ctx.fillStyle = '#f5f5f8'; ctx.fillRect(x, y, Math.max(2, width * 0.003), boxH);
+  const mx = x + mark * 1.4, my = y + boxH / 2;
+  ctx.save(); ctx.translate(mx, my); ctx.rotate(Math.PI / 4 + (1 - clamp(since / 0.6, 0, 1)) * Math.PI);
+  ctx.strokeStyle = '#f5f5f8'; ctx.lineWidth = Math.max(1.5, mark * 0.12); ctx.strokeRect(-mark / 2, -mark / 2, mark, mark);
+  ctx.fillStyle = '#f5f5f8'; ctx.fillRect(-mark / 4.5, -mark / 4.5, mark / 2.25, mark / 2.25); ctx.restore();
+  const tx = x + mark * 2.8;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff';
+  ctx.font = `800 ${titleSize}px system-ui, "PingFang SC", sans-serif`;
+  ctx.fillText(caption.title, tx, caption.subtitle ? y + boxH * 0.36 : my);
+  if (caption.subtitle) {
+    ctx.globalAlpha = alpha * clamp((since - 0.2) / 0.4, 0, 1);
+    ctx.font = `500 ${subSize}px system-ui, "PingFang SC", sans-serif`; ctx.fillStyle = '#c9ccd6';
+    ctx.fillText(caption.subtitle, tx, y + boxH * 0.74);
+  }
+  ctx.restore();
+}
+
+/** CSS filter and alpha for a portrait look; hologram also flickers with time. */
+export function portraitLookStyle(look: string | undefined, time: number): { filter: string; alpha: number; jitter: number } | null {
+  if (look === 'silhouette') return { filter: 'brightness(0)', alpha: 0.92, jitter: 0 };
+  if (look === 'dark') return { filter: 'brightness(0.42) saturate(0.7)', alpha: 1, jitter: 0 };
+  if (look === 'hologram') {
+    const glitch = hash01(Math.floor(time * 12)) > 0.93;
+    return { filter: 'grayscale(1) sepia(1) hue-rotate(150deg) saturate(2.6) brightness(1.15)', alpha: 0.62 + 0.1 * Math.sin(time * 9) - (glitch ? 0.2 : 0), jitter: glitch ? (hash01(Math.floor(time * 12) + 3) - 0.5) * 12 : 0 };
+  }
+  return null;
+}
+
+/**
+ * Hologram scanlines over a portrait that was drawn alone on `ctx` (source-atop keeps them inside
+ * the figure). Lines scroll slowly and a brighter band sweeps down, both pure functions of `time`.
+ */
+export function drawHologramScanlines(ctx: CanvasRenderingContext2D, time: number, width: number, height: number): void {
+  const unit = Math.max(1, Math.min(width, height) / 720), gap = 4 * unit, offset = wrap(time * 18 * unit, gap);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(150,245,255,.22)';
+  for (let y = -gap + offset; y < height; y += gap) ctx.fillRect(0, y, width, Math.max(1, gap * 0.4));
+  const band = wrap(time * 0.35, 1.4) * height - height * 0.2, bandH = height * 0.12;
+  const g = ctx.createLinearGradient(0, band, 0, band + bandH);
+  g.addColorStop(0, 'rgba(170,250,255,0)'); g.addColorStop(0.5, 'rgba(170,250,255,.28)'); g.addColorStop(1, 'rgba(170,250,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, band, width, bandH);
   ctx.restore();
 }
 

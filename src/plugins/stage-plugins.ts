@@ -68,7 +68,7 @@ export interface StagePluginApi {
 }
 
 const NAME = /^[\p{L}\p{N}_-]{1,24}$/u;
-const BUILTIN_COMMANDS = new Set(['dismiss', 'hide', 'exit', 'leave', 'enter', 'show', 'appear', 'move', 'position', 'place', 'motion', 'action', 'animate', 'expression', 'expr', 'face', 'bg', 'background', 'cg', 'object', 'obj', 'prop', 'bgm', 'music', 'ambient', 'ambience', 'amb', 'sfx', 'se', 'sound', 'camera', 'cam', 'transition', 'trans', 'scene', 'chapter', 'wait', 'pause', 'flash', 'shake', 'quake', 'emote', 'mark', 'filter', 'grade', 'card', 'eyecatch', 'pose', '姿势', 'outfit', 'costume', '服装']);
+const BUILTIN_COMMANDS = new Set(['dismiss', 'hide', 'exit', 'leave', 'enter', 'show', 'appear', 'move', 'position', 'place', 'motion', 'action', 'animate', 'expression', 'expr', 'face', 'bg', 'background', 'cg', 'object', 'obj', 'prop', 'bgm', 'music', 'ambient', 'ambience', 'amb', 'sfx', 'se', 'sound', 'camera', 'cam', 'transition', 'trans', 'scene', 'chapter', 'wait', 'pause', 'flash', 'shake', 'quake', 'emote', 'mark', 'filter', 'grade', 'card', 'eyecatch', 'pose', '姿势', 'outfit', 'costume', '服装', 'weather', '天气', 'blocker', 'veil', '遮罩', '幕', 'monologue', '独白', 'location', 'loc', '地点', '报幕', 'look', '外观', 'tint']);
 
 const commands = new Map<string, { plugin: string; def: PluginCommandDef }>();
 const commandAliases = new Map<string, string>();

@@ -4,7 +4,7 @@ import { FILTER_PRESETS, decodeFilterValue, filterOverrideWords } from '../dist/
  * commands just before it (editable), effects still running from earlier lines, and buttons
  * that insert new effects right before this line so they land on it.
  */
-const KIND_LABEL = { shake: '震动', flash: '闪屏', emote: '漫符', transition: '转场', filter: '滤镜', card: '章节卡', wait: '停顿', expression: '表情', motion: '动作', enter: '上场', dismiss: '退场', move: '移动', background: '背景', cg: 'CG', bgm: 'BGM', ambient: '环境声', sfx: '音效', camera: '镜头', scene: 'Scene', chapter: '章节', object: '对象' };
+const KIND_LABEL = { shake: '震动', flash: '闪屏', emote: '漫符', transition: '转场', filter: '滤镜', card: '章节卡', wait: '停顿', expression: '表情', motion: '动作', enter: '上场', dismiss: '退场', move: '移动', background: '背景', cg: 'CG', bgm: 'BGM', ambient: '环境声', sfx: '音效', camera: '镜头', scene: 'Scene', chapter: '章节', object: '对象', weather: '天气', blocker: '遮罩', monologue: '独白', location: '地点', look: '外观' };
 const EMOTES = ['怒', '汗', '惊', '问', '惊问', '省略', '心', '音符', '闪', '黑线', '冒气', '灵光'];
 const EMOTE_VALUE = { 怒: 'anger', 汗: 'sweat', 惊: 'surprise', 问: 'question', 惊问: 'surprise-question', 省略: 'dots', 心: 'heart', 音符: 'note', 闪: 'sparkle', 黑线: 'gloom', 冒气: 'steam', 灵光: 'idea' };
 const TRANSITIONS = [['dissolve', '溶解'], ['fade', '黑场淡入'], ['wipe-left', '向左擦除'], ['wipe-right', '向右擦除'], ['wipe-up', '向上擦除'], ['wipe-down', '向下擦除'], ['iris-in', '圆形展开'], ['iris-out', '圆形收缩'], ['blinds', '百叶窗'], ['noise', '碎点溶解'], ['cut', '直接切换']];

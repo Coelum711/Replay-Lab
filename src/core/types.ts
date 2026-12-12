@@ -1,5 +1,5 @@
 export type LineType = 'dialogue' | 'dice' | 'hitpoint' | 'wheel' | 'bubble' | 'system' | 'narration' | 'command';
-export type DirectorCommandKind = 'dismiss' | 'enter' | 'move' | 'motion' | 'expression' | 'background' | 'cg' | 'object' | 'bgm' | 'ambient' | 'sfx' | 'camera' | 'transition' | 'scene' | 'chapter' | 'wait' | 'flash' | 'shake' | 'emote' | 'filter' | 'card' | 'plugin' | 'pose' | 'outfit';
+export type DirectorCommandKind = 'dismiss' | 'enter' | 'move' | 'motion' | 'expression' | 'background' | 'cg' | 'object' | 'bgm' | 'ambient' | 'sfx' | 'camera' | 'transition' | 'scene' | 'chapter' | 'wait' | 'flash' | 'shake' | 'emote' | 'filter' | 'card' | 'plugin' | 'pose' | 'outfit' | 'weather' | 'blocker' | 'monologue' | 'location' | 'look';
 export type DirectorBeatTimingMode = 'parallel' | 'sequence';
 export type LineExpressionMode = 'inherit' | 'set';
 export type CharacterKind = 'normal' | 'npc' | 'kp' | 'system';
@@ -878,6 +878,16 @@ export interface ScreenEmote {
 export type ScreenFilterKind = 'memory' | 'night' | 'dusk' | 'mono' | 'dream' | 'vignette' | 'danger' | (string & {});
 /** Full-screen eyecatch card shown while a /card command line runs. */
 export interface ChapterCard { title: string; subtitle: string; duration: number; }
+/** Particle weather painted over the world layer; persists until the next /weather. */
+export type WeatherKind = 'rain' | 'snow' | 'blizzard' | 'embers' | 'dust' | 'stars' | 'smoke';
+/** `since` is the absolute second the weather began, so particles flow on across lines. */
+export interface ScreenWeather { kind: WeatherKind; intensity: number; since: number; }
+/** A held colour veil (PRTS-style Blocker): fades from one colour/alpha to another starting at `at`. */
+export interface ScreenBlocker { fromColor: string; fromAlpha: number; color: string; alpha: number; at: number; fade: number; }
+/** Small place/time caption in the top-left; offset is seconds from this line's start. */
+export interface LocationCaption { title: string; subtitle: string; duration: number; offset: number; }
+/** How a portrait is tinted: 剪影 silhouette, 全息 hologram, forced 暗/亮. */
+export type PortraitLook = 'silhouette' | 'hologram' | 'dark' | 'bright';
 /** Per-character typing blip used for unvoiced lines. */
 export interface TextBlipVoice { pitch: number; wave: 'square' | 'triangle' | 'sine' | 'sawtooth'; }
 
@@ -1132,6 +1142,14 @@ export interface PerformanceLine {
   pluginEvent?: PluginEffect | null;
   screenFilter?: ScreenFilterKind | null;
   card?: ChapterCard | null;
+  weather?: ScreenWeather | null;
+  blocker?: ScreenBlocker | null;
+  /** Monologue mode: the world is dimmed and text lines are drawn large in the centre instead of the textbox. */
+  monologue?: boolean;
+  locations?: LocationCaption[];
+  locationEvent?: LocationCaption | null;
+  /** Per-character portrait tint that persists until changed (`/look 角色 正常` clears it). */
+  looks?: Record<string, PortraitLook>;
   /** Kinetic text styling; `text` is already plain. */
   textTags?: import('./text-tags.js').TextTagRange[];
   /** Typing blips play for this line (unvoiced, speaker has a blip voice). */
