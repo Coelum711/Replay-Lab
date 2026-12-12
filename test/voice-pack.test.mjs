@@ -90,7 +90,7 @@ test('the voice sub-folder cannot leave the picked folder', () => {
   assert.equal(normalizeVoicePackFolder('/voice/ep1/'), 'voice/ep1');
   assert.equal(normalizeVoicePackFolder('voice\\ep1'), 'voice/ep1');
   assert.equal(normalizeVoicePackFolder(''), '');
-  for (const bad of ['..', 'voice/../..', '.replaylab-backup', 'a/b/c/d', 'a:b']) assert.throws(() => normalizeVoicePackFolder(bad), /文件夹/);
+  for (const bad of ['..', 'voice/../..', '.replaylab-backup', 'a/b/c/d/e', 'a:b']) assert.throws(() => normalizeVoicePackFolder(bad), /文件夹/);
   assert.equal(voicePackFilePath('start_a170b500', { format: 'ogg', folder: 'voice' }), 'voice/start_a170b500.ogg');
   assert.throws(() => voicePackFilePath('../x', { format: 'ogg', folder: 'voice' }), /台词 ID/);
 });

@@ -1031,7 +1031,7 @@ export interface ReplaySettings {
   /** Default for lines that do not choose cut or move themselves. Absent = cut. */
   stageMoveDefault?: import('./move-curves.js').StageMove | null;
   /** Last voice-pack export choices (also where engine scripts point their voice files). */
-  voicePack?: { format?: 'ogg' | 'wav'; folder?: string; engine?: 'renpy' };
+  voicePack?: { format?: 'ogg' | 'wav'; folder?: string; engine?: 'renpy' | 'tyrano' };
 }
 
 export interface ReplayProject {
