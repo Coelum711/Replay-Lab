@@ -11,8 +11,10 @@ async function start(){
   const {APP_ORIGIN,appResource,localRequest,safeExternal}=await import('./policy.mjs');
   const {WORKSPACE_DIRECTORIES}=await import('../dist/workspace/layout.js');
   const {VoicePackFolders}=await import('./voice-pack.mjs');
+  const {RpgMakerProjects}=await import('./rpgmaker.mjs');
   const files=new WorkspaceFiles(),windows=new Set(),requests=new Map(),streamOwners=new Map();
   const voicePacks=new VoicePackFolders({workspaces:files}),voicePackOwners=new Map();
+  const rpgMakers=new RpgMakerProjects({workspaces:files}),rpgMakerOwners=new Map();
   let mainWindow,preferences={recent:[]};
   await app.whenReady();
   const preferencesFile=path.join(app.getPath('userData'),'desktop.json');
@@ -67,6 +69,7 @@ async function start(){
       windows.delete(win);for(const [token,owner] of streamOwners)if(owner===ownerId){void files.abort(token);streamOwners.delete(token);}
       for(const [key,job] of requests)if(job.owner===ownerId){job.controller.abort();requests.delete(key);}
       for(const [token,owner] of voicePackOwners)if(owner===ownerId){voicePacks.close(token);voicePackOwners.delete(token);}
+      for(const [token,owner] of rpgMakerOwners)if(owner===ownerId){rpgMakers.close(token);rpgMakerOwners.delete(token);}
     });
   }
   function revealMain(){if(!mainWindow||mainWindow.isDestroyed())createMain();mainWindow.show();mainWindow.focus();}
@@ -82,7 +85,7 @@ async function start(){
   app.on('second-instance',revealMain);
   app.on('activate',revealMain);
   app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
-  app.on('before-quit',()=>{void files.dispose();voicePacks.dispose();});
+  app.on('before-quit',()=>{void files.dispose();voicePacks.dispose();rpgMakers.dispose();});
   handle('replay:recent',()=>preferences.recent.map(({id,label,updatedAt})=>({id,label,updatedAt})));
   handle('replay:workspace',async(event,request)=>{
     const {action,id,relative,data,expected}=request;
@@ -148,6 +151,24 @@ async function start(){
       case 'write':return voicePacks.write(request.token,request.path,request.data);
       case 'close':voicePackOwners.delete(request.token);voicePacks.close(request.token);return null;
       default:throw Error('未知配音包操作');
+    }
+  });
+  // 写回 RPG Maker: markers into data/ (see desktop/rpgmaker.mjs) and the voices into audio/voice/
+  // through the voice-pack writer, both inside the one folder the author picked.
+  handle('replay:rpgmaker',async(event,request)=>{
+    if(request.action==='choose'){
+      const result=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{title:String(request.title||'选择 RPG Maker 工程文件夹（里面有 data 文件夹的那个）'),buttonLabel:'选这个工程',properties:['openDirectory']});
+      if(result.canceled||!result.filePaths[0])return null;
+      const opened=await rpgMakers.open(result.filePaths[0],{workspaceId:request.workspaceId});rpgMakerOwners.set(opened.token,event.sender.id);
+      const voice=await voicePacks.open(opened.path,{workspaceId:request.workspaceId});voicePackOwners.set(voice.token,event.sender.id);
+      return {...opened,voice};
+    }
+    if(rpgMakerOwners.get(request.token)!==event.sender.id)throw Error('RPG Maker 工程不属于当前窗口，请重新选择');
+    switch(request.action){
+      case 'read':return rpgMakers.read(request.token);
+      case 'write':return rpgMakers.write(request.token,request.files);
+      case 'close':rpgMakerOwners.delete(request.token);rpgMakers.close(request.token);return null;
+      default:throw Error('未知 RPG Maker 操作');
     }
   });
   handle('replay:plugins',async(event,request)=>{

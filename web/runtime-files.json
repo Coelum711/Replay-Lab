@@ -43,6 +43,7 @@
     "editor/presets.js",
     "editor/recovery.js",
     "editor/reorder.js",
+    "editor/rpgmaker-sync.js",
     "editor/script-reimport.js",
     "editor/script-rows.js",
     "editor/stage.js",

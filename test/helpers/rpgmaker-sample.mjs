@@ -1,3 +1,7 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
 /** A small RPG Maker MZ/MV project's data/ as the editor saves it (only the fields the importer reads). */
 const show = (indent, face, faceIndex, name, ...rows) => [{ code: 101, indent, parameters: name === undefined ? [face, faceIndex, 0, 2] : [face, faceIndex, 0, 2, name] }, ...rows.map(row => ({ code: 401, indent, parameters: [row] }))];
 const end = indent => ({ code: 0, indent, parameters: [] });
@@ -23,4 +27,16 @@ export function sampleGame({ elder = '欢迎来到\\C[2]村庄\\C[0]。', tags =
     'MyGame/data/Troops.json': [null, { id: 1, name: '史莱姆', pages: [{ list: [...show(0, '', 0, '史莱姆', '咕噜。'), end(0)] }] }]
   };
   return Object.entries(files).map(([path, value]) => ({ path, text: JSON.stringify(value) }));
+}
+
+/** The files on disk in a new temporary folder, laid out like an RPG Maker project (MyGame/data/… → data/…); removed after the test. */
+export async function gameFolder(t, files = sampleGame()) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'replay-rpgmaker-'));
+  for (const file of files) {
+    const target = path.join(root, file.path.replace(/^[^/]+\//, ''));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, file.text);
+  }
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  return root;
 }
