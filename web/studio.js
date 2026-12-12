@@ -1444,15 +1444,15 @@ let voicePackInputsFor=null;
 function syncVoicePackInputs(force=false){
   if(!project||(!force&&voicePackInputsFor===project))return;voicePackInputsFor=project;
   const saved=project.settings.voicePack||{};
-  $('#voicePackEngine').value=saved.engine==='renpy'?'renpy':'';$('#voicePackFormat').value=saved.format==='wav'?'wav':'ogg';$('#voicePackFolder').value=saved.folder??'voice';$('#cueIdPrefix').value=projectCueIdPrefix(project);syncVoicePackEngine();
+  $('#voicePackEngine').value=['renpy','tyrano'].includes(saved.engine)?saved.engine:'';$('#voicePackFormat').value=saved.format==='wav'?'wav':'ogg';$('#voicePackFolder').value=saved.folder??'voice';$('#cueIdPrefix').value=projectCueIdPrefix(project);syncVoicePackEngine();
 }
 /** Ren'Py decides the folder itself (game/voice), so the sub-folder box is not used then. */
-function syncVoicePackEngine(){const renpy=$('#voicePackEngine').value==='renpy';$('#voicePackFolder').disabled=renpy;$('#voicePackFolder').title=renpy?"Ren'Py：固定写到 game/voice/，文件名是 Ren'Py 的 identifier":''}
+function syncVoicePackEngine(){const engine=$('#voicePackEngine').value;$('#voicePackFolder').disabled=engine==='renpy';$('#voicePackFolder').title=engine==='renpy'?"Ren'Py：固定写到 game/voice/，文件名是 Ren'Py 的 identifier":engine==='tyrano'?'放在 data/sound/ 里的子文件夹；导出的 TyranoScript 用同一个路径播放':''}
 $('#voicePackEngine').onchange=syncVoicePackEngine;
 $('#exportVoicePack').onclick=async()=>{
   if(!project)return;const status=$('#voicePackStatus'),say=text=>{status.textContent=text};
   let folder;try{folder=normalizeVoicePackFolder($('#voicePackFolder').value)}catch(error){say(error.message);return}
-  const format=$('#voicePackFormat').value==='wav'?'wav':'ogg',engine=$('#voicePackEngine').value==='renpy'?'renpy':'';
+  const format=$('#voicePackFormat').value==='wav'?'wav':'ogg',engine=['renpy','tyrano'].includes($('#voicePackEngine').value)?$('#voicePackEngine').value:'';
   if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
   const saved=project.settings.voicePack||{};if(saved.format!==format||(saved.folder??'voice')!==folder||(saved.engine||'')!==engine){project.settings.voicePack={format,folder,...(engine?{engine}:{})};scheduleSave('配音包设置','voice-pack-settings')}
   const ids=new Set(targetLineIds()),lines=$('#voicePackScope').value==='selected'?project.lines.filter(line=>ids.has(line.id)):undefined;
@@ -1461,7 +1461,7 @@ $('#exportVoicePack').onclick=async()=>{
     const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,engine,skipStatuses:$('#voicePackSkipStale').checked?['text-changed','redo']:[],workspaceId:workspace?.id??null,onProgress:say});
     if(result.cancelled){say('已取消');return}
     const counts=Object.entries(result.statuses).map(([key,count])=>`${VOICE_STATUS_LABELS[key]} ${count}`).join('、');
-    const renpy=result.autoVoice?` Ren'Py 里加一行（比如放进 options.rpy）：${result.autoVoice}${result.withoutEngineId?`。注意：${result.withoutEngineId} 句的台词 ID 是 Replay Lab 自己编的（像 L0042），Ren'Py 不会自动播放它们；从 dialogue.tab 导入的句子才有 Ren'Py 的 identifier`:''}`:'';
+    const renpy=result.autoVoice?` Ren'Py 里加一行（比如放进 options.rpy）：${result.autoVoice}${result.withoutEngineId?`。注意：${result.withoutEngineId} 句的台词 ID 是 Replay Lab 自己编的（像 L0042），Ren'Py 不会自动播放它们；从 dialogue.tab 导入的句子才有 Ren'Py 的 identifier`:''}`:result.engine==='tyrano'?' 再用「其他导出格式 → TyranoScript」导出 .ks，配音句会用 [playse buf=1] 播放这些文件。':'';
     say(`${result.directory?`已导出到 ${result.directory}${result.folder?`（配音在 ${result.folder}/）`:''}：`:'已下载：'}${describeVoiceTally(result.tally)}。清单 voice-manifest.csv / .json 列了 ${result.entries.length} 句（${counts}）${result.skipped.length?`；没导出：${result.skipped.join('、')}`:''}。${renpy}`);
   }catch(error){say(`导出失败：${error?.message||error}`)}
   finally{button.disabled=false}

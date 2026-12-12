@@ -63,6 +63,16 @@ export function renpyVoiceFolder(picked) {
   return picked && /^game$/i.test(picked.label || '') ? 'voice' : 'game/voice';
 }
 
+/**
+ * TyranoScript plays voices from data/sound/ (`[playse storage="voice/L0042.ogg"]`). The author
+ * picks the Tyrano project folder (or data/, or data/sound/), and the voice sub-folder goes inside.
+ */
+export function tyranoVoiceFolder(picked, folder) {
+  const label = String(picked?.label || '').toLowerCase();
+  const base = label === 'sound' ? '' : label === 'data' ? 'sound' : 'data/sound';
+  return [base, folder].filter(Boolean).join('/');
+}
+
 /** The line Ren'Py needs to play a voice pack automatically. */
 export function renpyAutoVoiceLine(format) {
   return `define config.auto_voice = "voice/{id}.${format === 'wav' ? 'wav' : 'ogg'}"`;
@@ -76,10 +86,10 @@ export function renpyAutoVoiceLine(format) {
  * `{ cancelled }` or a summary.
  */
 export async function exportVoicePack({ project, lines, resolveAsset, format = 'ogg', folder = 'voice', engine = '', skipStatuses = [], title, workspaceId = null, onProgress }) {
-  const renpy = engine === 'renpy';
-  const target = await openVoiceFolder(title ?? (renpy ? "选择 Ren'Py 工程文件夹（里面有 game 文件夹的那个）" : '选择配音包要放进的文件夹'), { workspaceId });
+  const renpy = engine === 'renpy', tyrano = engine === 'tyrano';
+  const target = await openVoiceFolder(title ?? (renpy ? "选择 Ren'Py 工程文件夹（里面有 game 文件夹的那个）" : tyrano ? '选择 TyranoScript 工程文件夹（里面有 data 文件夹的那个）' : '选择配音包要放进的文件夹'), { workspaceId });
   if (globalThis.replayDesktop?.voicePack && !target) return { cancelled: true };
-  const options = { format: format === 'wav' ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(renpy ? renpyVoiceFolder(target) : folder) };
+  const options = { format: format === 'wav' ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(renpy ? renpyVoiceFolder(target) : tyrano ? tyranoVoiceFolder(target, normalizeVoicePackFolder(folder)) : folder) };
   const entries = voicePackEntries(project, options, lines);
   const tally = emptyTally(), skipped = [], downloads = [];
   const write = async file => {

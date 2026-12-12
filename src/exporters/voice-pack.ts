@@ -84,7 +84,7 @@ export function voiceToneLabel(project: ReplayProject, line: ReplayLine): string
 /** `voice` / `voice/ep1`; '' for files right inside the picked folder. Throws on anything that could leave it. */
 export function normalizeVoicePackFolder(input: unknown): string {
   const parts = String(input ?? '').replace(/\\/g, '/').split('/').map(part => part.trim()).filter(Boolean);
-  if (parts.length > 3) throw new Error('子文件夹最多三层。');
+  if (parts.length > 4) throw new Error('子文件夹最多四层。');
   for (const part of parts) {
     if (part === '.' || part === '..' || part.startsWith('.') || /[:*?"<>|\u0000-\u001f]/.test(part) || part.length > 64) throw new Error(`不能用作文件夹名：${part}`);
   }

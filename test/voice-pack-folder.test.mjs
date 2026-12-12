@@ -36,7 +36,7 @@ test('re-exporting updates files in place: the same bytes stay put, a changed ta
 test('a voice pack can write only ID-named audio and the two manifests, inside the picked folder',async t=>{
   const {root,packs,token}=await setup(t);
   for(const ok of ['L0001.ogg','voice/ep1/L0001.wav','voice-manifest.json','voice/start_a170b500.ogg','配音/L0001.ogg'])assert.equal(voicePackTarget(ok),ok);
-  for(const bad of ['../L0001.ogg','/tmp/L0001.ogg','voice/../../L0001.ogg','C:\\voice\\L0001.ogg','voice/L0001.js','js/plugins.js','L0001.ogg.js','voice/有 空格.ogg','.replaylab-backup/L0001.ogg','voice/.hidden/L0001.ogg','a/b/c/d/L0001.ogg','voice/voice-manifest.csv','project.replaylab.json'])
+  for(const bad of ['../L0001.ogg','/tmp/L0001.ogg','voice/../../L0001.ogg','C:\\voice\\L0001.ogg','voice/L0001.js','js/plugins.js','L0001.ogg.js','voice/有 空格.ogg','.replaylab-backup/L0001.ogg','voice/.hidden/L0001.ogg','a/b/c/d/e/L0001.ogg','voice/voice-manifest.csv','project.replaylab.json'])
     assert.throws(()=>voicePackTarget(bad),undefined,bad);
   await assert.rejects(packs.write(token,'voice/L0001.ogg',new Uint8Array()),/空/);
   await fs.symlink(os.tmpdir(),path.join(root,'escape'));

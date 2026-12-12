@@ -23,7 +23,7 @@ const MAX_FILE=200*1024*1024;
 
 function folderParts(value){
   const parts=relativeParts(String(value||''));
-  if(parts.length>3)throw Error('子文件夹最多三层');
+  if(parts.length>4)throw Error('子文件夹最多四层');
   for(const part of parts)if(!FOLDER.test(part))throw Error(`不能用作文件夹名：${part}`);
   return parts;
 }
