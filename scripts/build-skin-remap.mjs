@@ -115,7 +115,9 @@ function roleFor(kind, c) {
     if (c.L > 0.6) return 'text';
     return c.L < 0.045 ? 'border' : 'border-strong';
   }
-  // text, fill, stroke
+  // text, fill, stroke. A dark SVG fill is a shape's surface (plot background, label box),
+  // not text on an accent, so it takes the background roles.
+  if (kind === 'fill' && c.L < 0.2 && c.a >= 0.4) return roleFor('bg', c);
   if (c.a < 0.4 && c.C < 0.12) return 'tint';
   if (c.L < 0.06) return kind === 'stroke' ? 'border' : 'on-accent';
   if (status && c.S >= 0.25) return status;
