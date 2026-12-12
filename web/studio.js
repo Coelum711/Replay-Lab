@@ -110,7 +110,7 @@ import {
   ensureCueIds, lineHasCueSlot, writeCueIdsIntoStoryScript,
   normalizeVoicePackFolder, normalizeCueIdPrefix, projectCueIdPrefix, renameCueIdPrefix, cueIdNumber, formatCueId, VOICE_STATUS_LABELS,
   planVoiceImport, bindImportedVoice, isImportableVoiceFile,
-  parseRpgMakerProject, isRpgMakerDataFile,
+  readRpgMakerProject, isRpgMakerDataFile,
   appendWheelHistoryToProject,
   VNReplayRuntime,
   parseDirectorCommand,
@@ -1363,10 +1363,13 @@ $('#rpgMakerFolder').onchange=async event=>{
   const wanted=(inData.length?inData:picked).filter(file=>isRpgMakerDataFile(pathOf(file)));
   if(!wanted.some(file=>/(^|\/)(MapInfos|CommonEvents)\.json$/i.test(pathOf(file)))){$('#importStatus').textContent='没找到 RPG Maker 的 data 文件夹：请选 RPG Maker 的工程文件夹（里面有 data 文件夹的那个）。';return}
   if(!confirmScriptReimport('导入这个 RPG Maker 工程的对话'))return;
-  const imported=parseRpgMakerProject(await Promise.all(wanted.map(async file=>({path:pathOf(file),text:await file.text()}))),project?.title||'RPG Maker');
-  if(!imported.lines.length){$('#importStatus').textContent='这个 RPG Maker 工程里没有「显示文字」。';return}
+  const {project:imported,scope}=readRpgMakerProject(await Promise.all(wanted.map(async file=>({path:pathOf(file),text:await file.text()}))),project?.title||'RPG Maker');
+  const places=[scope.maps.length&&`${scope.maps.length} 张地图`,scope.commonEvents.length&&`${scope.commonEvents.length} 个公共事件`,scope.troops.length&&`${scope.troops.length} 个敌群`].filter(Boolean).join('、');
+  const where=scope.tagged?`只导入了标了 <ReplayLab> 的 ${places||'地方'}（${[...scope.maps,...scope.commonEvents,...scope.troops].slice(0,6).join('、')}${scope.maps.length+scope.commonEvents.length+scope.troops.length>6?'……':''}）`:'工程里没有 <ReplayLab> 标记，导入了全部地图、公共事件和敌群；只想配一部分的话，在那些地图的备注里写 <ReplayLab>';
+  if(!imported.lines.length){$('#importStatus').textContent=scope.tagged?'标了 <ReplayLab> 的地方没有「显示文字」。':'这个 RPG Maker 工程里没有「显示文字」。';return}
   if(preservingSetupOnReimport())applyScriptReimport(imported,'重新导入 RPG Maker 工程 · 保留角色设置');
   else{runtimeFiles.clear();invalidateMediaCaches();await setProject(imported,`RPG Maker 工程：${imported.lines.length} 句`);$('#importDetails').open=false}
+  $('#importStatus').textContent+=` · ${where}`;
 };
 $('#pickFolder').onclick=()=>$('#folderFiles').click();$('#folderFiles').onchange=async event=>{
   const files=[...event.target.files];if(!files.length)return;if(!confirmReplaceCurrent('导入这个制作文件夹')){event.target.value='';return}runtimeFiles.clear();const result=await importVirtualFolder(files.map(virtualFile),registry);

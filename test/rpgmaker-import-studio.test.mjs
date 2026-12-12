@@ -28,4 +28,10 @@ test('导入 RPG Maker 工程 reads only data/ from the picked game folder',asyn
   const texts=[...w.document.querySelectorAll('#scriptView .line-item .text')].map(cell=>cell.textContent);
   assert.deepEqual(texts,['海浪拍打着礁石。','今天风大。','欢迎来到村庄。\n你身上有 100G 吗？','给你。','晚安。','咕噜。']);
   assert.equal([...w.document.querySelectorAll('#scriptView .line-item .cue-id')][3].textContent,'L0042','the line marked <voice:L0042> keeps its ID');
+  assert.match($('importStatus').textContent,/没有 <ReplayLab> 标记，导入了全部/);
+
+  $('preserveSetupOnReimport').checked=false;
+  pick(sampleGame({tags:{beachEvent:true}}).map(item=>file(item.path,item.text)));await tick(50);
+  assert.match($('importStatus').textContent,/只导入了标了 <ReplayLab> 的 1 张地图（海边）/);
+  assert.deepEqual([...w.document.querySelectorAll('#scriptView .line-item .text')].map(cell=>cell.textContent),['海浪拍打着礁石。','今天风大。']);
 });

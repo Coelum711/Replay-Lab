@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRpgMakerProject, rpgMakerPlainText, rpgMakerMarker, isRpgMakerDataFile, normalizeReplayProject, reimportScriptPreservingSetup, voiceStatus } from '../dist/index.js';
+import { parseRpgMakerProject, readRpgMakerProject, rpgMakerPlainText, rpgMakerMarker, isRpgMakerDataFile, normalizeReplayProject, reimportScriptPreservingSetup, voiceStatus } from '../dist/index.js';
 import { sampleGame } from './helpers/rpgmaker-sample.mjs';
 
 const speakerOf = (project, line) => project.characters.find(character => character.id === line.speakerId)?.name;
@@ -48,4 +48,16 @@ test('changing a line in RPG Maker and importing again keeps its voice; a rename
   assert.equal(report.matchedByCueId, 1, 'the line marked <voice:L0042> is found by its ID');
   assert.equal(speakerOf(project, project.lines[3]), 'Reed');
   assert.equal(project.characters.some(character => character.name === 'リード'), false);
+});
+
+test('with a <ReplayLab> tag anywhere, only the tagged maps, common events and troops are read', () => {
+  const partial = readRpgMakerProject(sampleGame({ tags: { beachEvent: true, innComment: true } }));
+  assert.deepEqual(partial.scope, { tagged: true, maps: ['海边'], commonEvents: ['旅店'], troops: [] });
+  assert.deepEqual(partial.project.lines.map(line => line.text), ['海浪拍打着礁石。', '今天风大。', '晚安。'], '村庄 and the troop are left alone');
+  const byNote = readRpgMakerProject(sampleGame({ tags: { villageNote: true } }));
+  assert.deepEqual(byNote.scope.maps, ['村庄'], 'a map note works too, in any letter case');
+  assert.deepEqual(byNote.project.lines.map(line => line.cueId), [undefined, 'L0042']);
+  const whole = readRpgMakerProject(sampleGame());
+  assert.equal(whole.scope.tagged, false);
+  assert.equal(whole.project.lines.length, 6, 'no tag anywhere: everything');
 });
