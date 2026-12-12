@@ -91,7 +91,7 @@ body.voice-shell{padding:0;background:#191b22}.voice-shell>.shell{max-width:1120
 .prosody-editor p { margin:0; }
 /* Intonation curve editor (web/prosody-curve-editor.js): Studio 朗读 panel and the 声音 page. */
 .prosody-curve-editor { display:grid; gap:6px; min-width:0; }
-.prosody-curve-scroll { overflow-x:auto; overflow-y:hidden; min-width:0; border-radius:10px; }
+.prosody-curve-frame { overflow:hidden; min-width:0; border-radius:10px; }
 .prosody-curve { display:block; width:100%; height:232px; background:#19191f; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; font-family:inherit; }
 .prosody-curve.disabled { opacity:.55; }
 .prosody-curve.disabled .prosody-plot,.prosody-curve.disabled .prosody-handle { cursor:not-allowed; }

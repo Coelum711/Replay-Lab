@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { normalizeProsodyCurve, prosodyOffsetAt, prosodySampler, prosodyTangents, prosodyKeyPoints, prosodyInstruction, PROSODY_MAX_POINTS } from '../dist/index.js';
 import { processPitchCurve } from '../web/prosody-dsp.js';
-import { curvePoints, snapSemitones, stepSemitones, insertCurvePoint, moveCurvePoint, removeCurvePoint, curvePath, waveformPeaks, createProsodyCurveEditor } from '../web/prosody-curve-editor.js';
+import { curvePoints, snapSemitones, stepSemitones, insertCurvePoint, moveCurvePoint, removeCurvePoint, curvePath, waveformPeaks, curveTextLayout, curveTextNear, createProsodyCurveEditor } from '../web/prosody-curve-editor.js';
 
 const wave = [[0, 0], [0.15, 3], [0.3, -1], [0.5, 4], [0.62, -4], [0.8, 2], [1, -1]].map(([position, semitones]) => ({ position, semitones }));
 const oldNine = [0, 0, 2, 0, 0, 0, -1.5, 0, 0].map((semitones, i) => ({ position: i / 8, semitones }));
@@ -109,6 +109,28 @@ test('the bridge hears the turning points, at most nine, so long curves cannot b
   assert.ok(prosodyInstruction(zigzag, text).length < 1400);
   assert.match(prosodyInstruction(wave, 'This is a line of dialogue for the curve.'), /15%.*raise 3\.0.*62%.*lower 4\.0/);
   assert.match(prosodyInstruction(wave, 'x'), /gliding smoothly/);
+});
+
+test('the text is a rough guide: spread out while there is room, a long line shows the start of each stretch', () => {
+  const short = curveTextLayout(Array.from('这是一句台词'), 592);
+  assert.deepEqual(short.map(p => p.at), [0.5, 1.5, 2.5, 3.5, 4.5, 5.5].map(i => i / 6));
+  const long = Array.from('这是一句很长很长的台词，'.repeat(6)), pieces = curveTextLayout(long, 217); // 72 characters, narrow Studio inspector
+  assert.ok(pieces.length >= 2 && pieces.length < long.length);
+  assert.equal(pieces[0].from, 0); assert.equal(pieces.at(-1).to, long.length);
+  pieces.forEach((piece, i) => {
+    if (i) assert.equal(piece.from, pieces[i - 1].to, 'the stretches cover the line in order');
+    assert.ok(Array.from(piece.text).length * 10 <= (piece.to - piece.from) / long.length * 217 + 1e-6, 'each stretch fits its own space');
+    assert.ok(long.slice(piece.from, piece.to).join('').startsWith(piece.text.replace('…', '')), 'and starts with its own words');
+  });
+  assert.ok(pieces.some(piece => piece.text.endsWith('…')));
+  const spoken = Array.from('我早就说过了，这座岛上根本没有什么宝藏，你们偏偏不信，现在好了，船也没了，只能在这里等人来救我们。');
+  const stretches = curveTextLayout(spoken, 217);
+  assert.deepEqual(stretches.map(piece => piece.text.slice(0, 2)), ['我早', '你们', '船也'], 'cuts move to nearby punctuation instead of splitting 什么');
+  stretches.slice(1).forEach(piece => assert.match(spoken[piece.from - 1], /[，。]/));
+  const line = Array.from('这是一句台词，对应下面曲线');
+  assert.deepEqual(curveTextNear(line, 0.38), { from: 3, to: 6 }, 'about three characters around the spot');
+  assert.deepEqual(curveTextNear(line, 0), { from: 0, to: 2 });
+  assert.deepEqual(curveTextNear([], 0.5), { from: 0, to: 0 });
 });
 
 test('waveform peaks are scaled to the loudest column', () => {
@@ -223,6 +245,22 @@ test('editor: text sits over its slot, the waveform is drawn, a refresh with the
   assert.equal(handles().length, 2);
   editor.setDisabled(true);
   assert.equal(handles()[0].getAttribute('tabindex'), '-1');
+});
+
+test('editor: long lines fit without scrolling; a selected point marks roughly where it is, not one exact character', () => {
+  const text = '这是一句很长很长的台词，'.repeat(6);
+  const { editor, pointer, handles } = mount({ curve: oldNine, text });
+  assert.equal(editor.svg.style.minWidth, '', 'no sideways scrolling');
+  const pieces = [...editor.svg.querySelectorAll('.prosody-char')];
+  assert.ok(pieces.length < Array.from(text).length && pieces.some(t => t.textContent.endsWith('…')));
+  pointer('pointerdown', handles()[4], editor.clientPoint(0.5, 0)); pointer('pointerup', handles()[4], editor.clientPoint(0.5, 0));
+  const marked = pieces.filter(t => t.getAttribute('class').includes('active'));
+  assert.ok(marked.length >= 1 && marked.length <= 2);
+  assert.match(editor.element.querySelector('.prosody-curve-readout').textContent, /50%（「.+」附近）/);
+  const short = mount({ curve: oldNine, text: '这是一句台词，对应下面曲线' });
+  short.pointer('pointerdown', short.handles()[3], short.editor.clientPoint(0.375, 0)); short.pointer('pointerup', short.handles()[3], short.editor.clientPoint(0.375, 0));
+  assert.equal([...short.editor.svg.querySelectorAll('.prosody-char.active')].map(t => t.textContent).join(''), '句台词');
+  assert.match(short.editor.element.querySelector('.prosody-curve-readout').textContent, /38%（「句台词」附近）/);
 });
 
 test('editor: a full curve refuses the 34th point and says why', () => {

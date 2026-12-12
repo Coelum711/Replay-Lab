@@ -93,6 +93,44 @@ export function waveformPeaks(samples, columns) {
 }
 /** Characters laid along the top; the same units the emotion bridge's text anchors count. */
 export const curveTextUnits = text => Array.from(String(text ?? '').trim());
+const MIN_GLYPH = 10; // px per character below which a line is shown in stretches
+const CUT_AFTER = /[\s，。！？、；：…—～,.!?;:~]/;
+/**
+ * Where the spoken text goes above the grid. It is only a rough guide to where you are in the sentence, not an
+ * exact per-character alignment: while every character has room (10 px or more) the line is spread across the
+ * width; a long line in a narrow box shows the start of each stretch at its place instead of scrolling.
+ * Returns pieces { text, from, to, at, anchor, size } with `at` as a share of the width.
+ */
+export function curveTextLayout(units, span) {
+  const n = units.length;
+  if (!n || !(span > 0)) return [];
+  if (span / n >= MIN_GLYPH) {
+    const size = clamp(span / n * 0.9, MIN_GLYPH - 0.5, 16);
+    return units.map((unit, i) => ({ text: /\s/.test(unit) ? '\u00a0' : unit, from: i, to: i + 1, at: (i + 0.5) / n, anchor: 'middle', size }));
+  }
+  // Cut the line into a few stretches, moving each cut to a nearby punctuation mark or space so no stretch starts mid-word.
+  const stretches = Math.max(2, Math.floor(span / (MIN_GLYPH * 5.5))), reach = Math.max(2, Math.round(n / stretches / 3)), cuts = [0];
+  for (let r = 1; r < stretches; r += 1) {
+    const even = Math.round(r * n / stretches);
+    let cut = even, best = Infinity;
+    for (let k = Math.max(1, even - reach); k <= Math.min(n - 1, even + reach); k += 1) if (CUT_AFTER.test(units[k - 1]) && Math.abs(k - even) < best) { best = Math.abs(k - even); cut = k; }
+    if (cut > cuts.at(-1) && cut < n) cuts.push(cut);
+  }
+  cuts.push(n);
+  const pieces = [];
+  for (let r = 0; r < cuts.length - 1; r += 1) {
+    const from = cuts[r], to = cuts[r + 1];
+    const room = Math.max(1, Math.floor((to - from) / n * span / MIN_GLYPH) - 1), chars = Array.from(units.slice(from, to).join('').trim());
+    pieces.push({ text: chars.length > room ? `${chars.slice(0, room).join('')}…` : chars.join(''), from, to, at: from / n, anchor: 'start', size: MIN_GLYPH });
+  }
+  return pieces;
+}
+/** The few characters around a spot on the line (a rough range, about a tenth of the line, at least three characters). */
+export function curveTextNear(units, position) {
+  if (!units.length) return { from: 0, to: 0 };
+  const at = clamp(Math.floor(position * units.length), 0, units.length - 1), reach = Math.max(1, Math.round(units.length * 0.05));
+  return { from: Math.max(0, at - reach), to: Math.min(units.length, at + reach + 1) };
+}
 const signed = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}`;
 const describe = value => Math.abs(value) < 0.05 ? '保持原本的语调' : value > 0 ? '升调' : '降调';
 
@@ -126,7 +164,7 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
   let selected = null, drag = null, notice = '', width = 0, height = 0, laidOut = '', viaKeys = false;
 
   const root = html('div', { className: 'prosody-curve-editor' });
-  const scroller = html('div', { className: 'prosody-curve-scroll' });
+  const frame = html('div', { className: 'prosody-curve-frame' });
   const svg = svgNode('svg', { class: 'prosody-curve', role: 'group', 'aria-roledescription': '语调曲线', 'aria-describedby': `${uid}-help` });
   if (svgId) svg.id = svgId;
   svg.setAttribute('aria-label', '语调曲线：中间横线是保持原本的语调，往上升调、往下降调，最多 4 个半音。Tab 切换控制点，上下方向键调音高，左右方向键挪位置，Delete 删除，Insert 加点。');
@@ -143,8 +181,8 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
   help.append(
     html('div', { className: 'prosody-curve-meaning', textContent: '中间横线 = 保持原本的语调（不是 Procreate 那种对角线）：往上升调，往下降调，最多 ±4 半音。' }),
     html('small', { className: 'muted', textContent: '点空白处加点 · 拖点上下左右移 · 双击或拖出框外删除 · 首尾两点只能上下拖 · 吸附 0.5 半音（按住 ⌥/Alt 不吸附）· 选中后方向键微调' }));
-  scroller.append(svg);
-  root.append(scroller, readout, help);
+  frame.append(svg);
+  root.append(frame, readout, help);
   let chars = [], handles = new Map();
 
   const geometry = () => {
@@ -154,14 +192,11 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
   let g = null;
   const xOf = position => g.left + position * g.span, yOf = semitones => g.mid - semitones * g.scale;
   const indexOf = id => points.findIndex(point => point.id === id);
-  const charIndexAt = position => units.length ? clamp(Math.floor(position * units.length), 0, units.length - 1) : -1;
+  const near = position => { const { from, to } = curveTextNear(units, position), text = units.slice(from, to).join('').trim(); return text ? `「${text}」附近` : ''; };
 
   function measure() {
-    // Long lines keep at least 9 px per character: the box scrolls sideways instead of letters piling up.
-    const available = Math.round(scroller.clientWidth || 0), needed = units.length * 9 + 48, wide = !!units.length && !!available && available < needed;
-    svg.style.minWidth = wide ? `${needed}px` : '';
     const rect = svg.getBoundingClientRect();
-    width = Math.max(260, Math.round(rect.width) || (wide ? needed : available) || width || 640);
+    width = Math.max(260, Math.round(rect.width) || Math.round(frame.clientWidth || 0) || width || 640);
     height = Math.max(160, Math.round(rect.height) || height || 232);
     g = geometry();
   }
@@ -181,15 +216,15 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
     label('↓ 降调', g.left + 6, g.bottom - 6, 'start');
     label('保持原本的语调', g.right - 16, g.mid - 6, 'end', 'prosody-label prosody-zero-label');
     chars = [];
-    if (units.length) {
-      const slot = g.span / units.length, size = clamp(slot * 0.9, 9, 16);
+    const pieces = curveTextLayout(units, g.span);
+    if (pieces.length) {
       const row = svgNode('g', { class: 'prosody-text' }, backdrop);
-      units.forEach((unit, i) => {
-        const t = svgNode('text', { class: 'prosody-char', x: px(xOf((i + 0.5) / units.length)), y: g.top - 12, 'text-anchor': 'middle' }, row);
-        t.style.fontSize = `${px(size)}px`;
-        t.textContent = /\s/.test(unit) ? ' ' : unit;
-        chars.push(t);
-      });
+      for (const piece of pieces) {
+        const t = svgNode('text', { class: 'prosody-char', x: px(xOf(piece.at) + (piece.anchor === 'start' ? 1 : 0)), y: g.top - 12, 'text-anchor': piece.anchor }, row);
+        t.style.fontSize = `${px(piece.size)}px`;
+        t.textContent = piece.text;
+        chars.push({ el: t, from: piece.from, to: piece.to });
+      }
     } else label('（这句没有可朗读的文字）', g.left, g.top - 12, 'start');
     if (samples?.length) {
       const columns = Math.max(1, Math.floor(g.span / 2)), peaks = waveformPeaks(samples, columns), half = (g.bottom - g.top) * 0.42;
@@ -229,16 +264,15 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
       handle.dataset.point = String(i);
       handle.setAttribute('class', `prosody-handle${end ? ' end' : ''}${point.id === selected ? ' selected' : ''}${point.id === removing ? ' removing' : ''}`);
       handle.setAttribute('tabindex', locked ? '-1' : '0');
-      const where = i === 0 ? '句首' : i === points.length - 1 ? '句尾' : `句子 ${Math.round(point.position * 100)}% 处`;
-      const ch = charIndexAt(point.position);
-      handle.setAttribute('aria-label', `语调控制点 ${i + 1}/${points.length}，${where}${ch >= 0 && units[ch].trim() ? `「${units[ch]}」` : ''}`);
+      const where = i === 0 ? '句首' : i === points.length - 1 ? '句尾' : `句子 ${Math.round(point.position * 100)}% 处`, around = near(point.position);
+      handle.setAttribute('aria-label', `语调控制点 ${i + 1}/${points.length}，${where}${around ? `（${around}）` : ''}`);
       handle.setAttribute('aria-valuenow', String(point.semitones));
       handle.setAttribute('aria-valuetext', `${signed(point.semitones)} 半音，${describe(point.semitones)}`);
       handle.setAttribute('aria-disabled', String(locked));
     }
     const current = points.find(point => point.id === selected) || null;
-    const active = current ? charIndexAt(current.position) : -1;
-    chars.forEach((t, i) => t.setAttribute('class', i === active ? 'prosody-char active' : 'prosody-char'));
+    const range = current ? curveTextNear(units, current.position) : null;
+    for (const { el, from, to } of chars) el.setAttribute('class', range && from < range.to && to > range.from ? 'prosody-char active' : 'prosody-char');
     if (current && current.id !== removing) {
       const x = px(xOf(current.position));
       for (const [k, v] of Object.entries({ x1: x, x2: x, y1: g.top - 8, y2: px(yOf(current.semitones)) })) guide.setAttribute(k, v);
@@ -259,8 +293,9 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
       for (const [k, v] of Object.entries({ x1: x, x2: x, y1: g.top - 2, y2: g.bottom + 2 })) head.setAttribute(k, v);
       head.style.display = '';
     }
+    const around = current ? near(current.position) : '';
     readout.textContent = notice || (current
-      ? `${points.indexOf(current) === 0 ? '句首' : points.indexOf(current) === points.length - 1 ? '句尾' : `第 ${points.indexOf(current) + 1} 个点 · ${Math.round(current.position * 100)}%`}${active >= 0 && units[active].trim() ? `「${units[active]}」` : ''} · ${signed(current.semitones)} 半音（${describe(current.semitones)}）${drag?.removing ? ' · 松手删除' : ''}`
+      ? `${points.indexOf(current) === 0 ? '句首' : points.indexOf(current) === points.length - 1 ? '句尾' : `第 ${points.indexOf(current) + 1} 个点 · ${Math.round(current.position * 100)}%`}${around ? `（${around}）` : ''} · ${signed(current.semitones)} 半音（${describe(current.semitones)}）${drag?.removing ? ' · 松手删除' : ''}`
       : `${points.length} 个点 · 点空白处加点（最多 ${CURVE_MAX_POINTS} 个）`);
     svg.classList.toggle('disabled', locked);
   }
@@ -422,10 +457,10 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
   const Observer = doc.defaultView?.ResizeObserver;
   const observer = Observer ? new Observer(() => {
     if (!root.isConnected) { observer.disconnect(); return; }
-    if (!scroller.clientWidth) return; // closed <details>: keep the last layout
+    if (!frame.clientWidth) return; // closed <details>: keep the last layout
     measure(); update();
   }) : null;
-  observer?.observe(scroller);
+  observer?.observe(frame);
 
   measure(); update();
 
@@ -443,7 +478,7 @@ export function createProsodyCurveEditor({ document: doc = globalThis.document, 
       selected = keep >= 0 && keep < points.length ? points[keep].id : null;
       update();
     },
-    setText(next) { const u = curveTextUnits(next); if (u.join('') === units.join('')) return; units = u; measure(); update(); },
+    setText(next) { const u = curveTextUnits(next); if (u.join('') === units.join('')) return; units = u; update(); },
     setWaveform(next) { if (next === samples) return; samples = next?.length ? next : null; laidOut = ''; update(); },
     /** 0..1 share of the take, or null to hide. */
     setPlayhead(fraction) { const next = Number.isFinite(fraction) ? clamp(fraction, 0, 1) : null; if (next === playhead) return; playhead = next; update(); },
