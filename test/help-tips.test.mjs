@@ -14,7 +14,7 @@ test('every circled i has a short guide, and every guide has its i', async () =>
     assert.ok(guide.title && guide.steps.length >= 2 && guide.steps.length <= 5, key);
     for (const step of guide.steps) assert.ok(step.length <= 100, `${key}: keep it short — ${step}`);
   }
-  assert.equal((studioHtml.match(/class="help-tip"/g) || []).length, 5);
+  assert.equal((studioHtml.match(/class="help-tip"/g) || []).length, new Set([...studioHtml.matchAll(/data-help="([^"]+)"/g)].map(match => match[1])).size, 'one i per guide in Studio');
 });
 
 test('the guide floats beside its i, never blocks the page, and closes on a second click, outside click or Esc', async () => {

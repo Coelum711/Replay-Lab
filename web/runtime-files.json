@@ -61,6 +61,7 @@
     "importers/json.js",
     "importers/registry.js",
     "importers/renpy-dialogue.js",
+    "importers/rpgmaker.js",
     "importers/rplgen-mediadef.js",
     "importers/rplgen.js",
     "importers/story-script.js",

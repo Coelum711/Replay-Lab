@@ -28,3 +28,4 @@ export * from './story-script.js';
 export * from './wheel-history.js';
 export * from './cue-markers.js';
 export * from './renpy-dialogue.js';
+export * from './rpgmaker.js';
