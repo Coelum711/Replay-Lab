@@ -64,7 +64,8 @@ test('writes only event data that is valid JSON and unchanged since it was read,
   assert.equal(await fs.readFile(path.join(root,result.backup,'data/Map002.json'),'utf8'),beach,'the file as it was is kept');
   await assert.rejects(games.write(token,[{name:'Map002.json',text:beach,expected:hash('Map002.json')}]),/Map002\.json 在读取之后被改过/,'the hash read before our own write is stale too');
   const again=await games.write(token,[{name:'Map002.json',text:beach,expected:result.written[0].hash}]);
-  assert.notEqual(again.backup,result.backup,'each write gets its own backup folder');
+  assert.equal(again.backup,result.backup,'one backup folder per write-back');
+  assert.equal(await fs.readFile(path.join(root,result.backup,'data/Map002.json'),'utf8'),beach,'it keeps each file as it was before Replay Lab touched it');
 });
 
 test('a marker comment is the only thing a write may add, change or drop',()=>{

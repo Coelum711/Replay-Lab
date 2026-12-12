@@ -41,6 +41,8 @@ function installDesktop(t, root) {
       if (request.action === 'choose') { const opened = await games.open(root); return { ...opened, voice: await packs.open(opened.path) }; }
       if (request.action === 'read') return games.read(request.token);
       if (request.action === 'write') return games.write(request.token, request.files);
+      if (request.action === 'plugin-status') return games.pluginStatus(request.token);
+      if (request.action === 'install-plugin') return games.installPlugin(request.token);
       if (request.action === 'close') return games.close(request.token);
       throw new Error(request.action);
     })
@@ -75,6 +77,7 @@ test('写回 RPG Maker: preview first, then voices into audio/voice/ and a marke
   const view = describeRpgMakerPlan(pending);
   assert.equal(view.paragraphs[0], '在《潜鸟之夜》里找到 6 / 6 句（按 ID 1，按文字 5）。写回会加标记 5 句，其余 1 句已经标好。有配音的 2 句标 <voice:ID>，配音写到 audio/voice/。');
   assert.match(view.paragraphs.at(-1), /写回前先在 RPG Maker 里保存并关闭这个工程/);
+  assert.equal(view.paragraphs.at(-2), '还会放进播放配音的插件 js/plugins/ReplayLabVoice.js；写完在 RPG Maker 的「插件管理」里加上它、设为 ON。');
   assert.deepEqual(view.items, [
     '加 <line:L0043>  旁白：海浪拍打着礁石。 → 海边 · 海浪',
     '加 <voice:L0044>  People1-4：今天风大。 → 海边 · 渔夫',
@@ -96,7 +99,9 @@ test('写回 RPG Maker: preview first, then voices into audio/voice/ and a marke
   assert.equal(markerAbove((await readJson(root, 'CommonEvents.json'))[1].list, '晚安。'), '<line:L0046>');
   assert.deepEqual(result.files, ['Map002.json', 'Map001.json', 'CommonEvents.json', 'Troops.json']);
   assert.equal(await fs.readFile(path.join(root, result.backup, 'data/Map002.json'), 'utf8'), sampleGame().find(file => file.path.endsWith('Map002.json')).text, 'the data as it was is backed up');
-  assert.match(describeRpgMakerResult(result), /^已写回 .+：加标记 5 句、改标记 0 句（改了 Map002\.json、Map001\.json、CommonEvents\.json 等 4 个文件，旧文件备份在 RPG Maker 工程的 \.replaylab-backup\/[\d_-]+）。配音（audio\/voice\/）：新写入 2。游戏里要装 Replay Lab 的 RPG Maker 插件才会播放。$/);
+  assert.match(describeRpgMakerResult(result), /^已写回 .+：加标记 5 句（改了 Map002\.json、Map001\.json、CommonEvents\.json 等 4 个文件，旧文件备份在 RPG Maker 工程的 \.replaylab-backup\/[\d_-]+）。配音（audio\/voice\/）：新写入 2。插件放进了 js\/plugins\/ReplayLabVoice\.js。在 RPG Maker 的「插件管理」里加上 ReplayLabVoice、设为 ON，游戏里才会播放。$/);
+  const plugin = await fs.readFile(path.join(root, 'js/plugins/ReplayLabVoice.js'), 'utf8');
+  assert.deepEqual(plugin.split('\n').filter(row => row.startsWith(' * @requiredAssets')), [' * @requiredAssets audio/voice/L0042', ' * @requiredAssets audio/voice/L0044'], 'deploying with 排除未使用的文件 keeps the voices');
   const files = await Promise.all(sampleGame().map(async file => ({ path: file.path, text: await fs.readFile(path.join(root, file.path.replace(/^[^/]+\//, '')), 'utf8') })));
   assert.deepEqual(readRpgMakerProject(files).project.lines.map(line => line.cueId), project.lines.map(line => line.cueId), 'importing the game again finds every line by its marker');
 
@@ -105,7 +110,7 @@ test('写回 RPG Maker: preview first, then voices into audio/voice/ and a marke
   const again = await prepareRpgMakerSync({ project, skipStatuses: ['text-changed', 'redo'] });
   assert.equal(describeRpgMakerPlan(again).paragraphs[0], '在《潜鸟之夜》里找到 6 / 6 句（按 ID 6）。写回会改标记 1 句，其余 5 句已经标好。有配音的 1 句标 <voice:ID>，配音写到 audio/voice/。');
   const second = await writeRpgMakerSync({ pending: again, resolveAsset });
-  assert.match(describeRpgMakerResult(second), /加标记 0 句、改标记 1 句（改了 Map002\.json，.*配音（audio\/voice\/）：没变 1；没导出：L0044（待重录）。/);
+  assert.match(describeRpgMakerResult(second), /：改标记 1 句（改了 Map002\.json，.*配音（audio\/voice\/）：没变 1；没导出：L0044（待重录）。/);
   assert.equal(markerAbove((await readJson(root, 'Map002.json')).events[2].pages[0].list, '今天风大。'), '<line:L0044>');
 
   // RPG Maker saves the map after Replay Lab read it: nothing in data/ is overwritten.

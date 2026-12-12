@@ -52,7 +52,7 @@ export const HELP = {
       'Ren\'Py：配好音后选 Ren\'Py 导出，选 Ren\'Py 工程文件夹，再在 options.rpy 加一行 define config.auto_voice = "voice/{id}.ogg"',
       'TyranoScript：选 TyranoScript 导出，选 Tyrano 工程文件夹；再用「其他导出格式 → TyranoScript」导出 .ks。Safari 要选 WAV。',
       'RPG Maker：导入工程、配好音后选 RPG Maker，点「写回 RPG Maker 工程…」，选同一个工程文件夹，看过列表再点「写回」。',
-      'RPG Maker：写回前在 RPG Maker 里保存并关闭工程。配音写到 audio/voice/，每句「显示文字」上面加一条注释 <voice:L0042>。'
+      'RPG Maker：写回前先保存并关闭 RPG Maker 工程。写完在「插件管理」里把 ReplayLabVoice 设为 ON，游戏里就会播放配音。'
     ]
   },
   'rpgmaker-import': {

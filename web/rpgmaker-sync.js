@@ -4,6 +4,8 @@
  * Only after the author confirms are the voices written to audio/voice/<台词 ID>.ogg (in place, like
  * any voice pack) and a comment `<voice:ID>` / `<line:ID>` put above each 显示文字 found; the main
  * process backs up every data file it changes and refuses to write one RPG Maker saved meanwhile.
+ * Last, the playback plugin js/plugins/ReplayLabVoice.js is put in or updated; turning it on in
+ * RPG Maker's 插件管理 is left to the author.
  */
 import { applyRpgMakerMarkers, cueIdKey, desktopResult, planRpgMakerSync, rpgMakerMarkerEdits, scanRpgMakerProject, voicePackEntries } from '../dist/index.js';
 import { closeVoiceFolder, describeVoiceTally } from './voice-folder.js';
@@ -32,7 +34,8 @@ export async function prepareRpgMakerSync({ project, lines, skipStatuses = [], w
     const files = await call(desktop, { action: 'read', token: opened.token });
     const data = files.map(file => ({ path: `data/${file.name}`, text: file.text }));
     const plan = planRpgMakerSync(project, scanRpgMakerProject(data), lines);
-    return { opened, files, data, plan, project, skipStatuses, voiced: expectedVoices(project, plan, skipStatuses) };
+    const plugin = await call(desktop, { action: 'plugin-status', token: opened.token });
+    return { opened, files, data, plan, plugin, project, skipStatuses, voiced: expectedVoices(project, plan, skipStatuses) };
   } catch (error) {
     await closeRpgMakerSync({ opened }, desktop);
     throw error;
@@ -72,6 +75,9 @@ export function describeRpgMakerPlan(pending, { replaceTaken = false } = {}) {
   if (plan.scope.tagged) paragraphs.push(`只看了标了 <ReplayLab> 的地方：${[...plan.scope.maps, ...plan.scope.commonEvents, ...plan.scope.troops].join('、') || '（没有）'}。`);
   const others = [plan.unmatched && `还有 ${plan.unmatched} 句「显示文字」不在这个工程里`, plan.stale.length && `${plan.stale.length} 个标记不是这个工程的`].filter(Boolean);
   if (others.length) paragraphs.push(`RPG Maker 里${others.join('，')}，都不动。`);
+  if (found && pending.plugin) paragraphs.push(pending.plugin.installed
+    ? `播放配音的插件 ${pending.plugin.path} 会一起更新${pending.plugin.enabled === false ? '；它在「插件管理」里还没打开，设为 ON 才会播放' : ''}。`
+    : `还会放进播放配音的插件 ${pending.plugin.path}；写完在 RPG Maker 的「插件管理」里加上它、设为 ON。`);
   paragraphs.push('写回前先在 RPG Maker 里保存并关闭这个工程，写完再打开：开着工程时 RPG Maker 一保存，就会把标记盖掉。要改的 data 文件会先备份。');
 
   const byBlock = new Map(edits.map(edit => [edit.block, edit]));
@@ -117,6 +123,7 @@ export async function writeRpgMakerSync({ pending, resolveAsset, replaceTaken = 
       const hashes = new Map(pending.files.map(file => [`data/${file.name}`, file.hash]));
       written = await call(desktop, { action: 'write', token: opened.token, files: changes.map(change => ({ name: change.path.split('/').pop(), text: change.text, expected: hashes.get(change.path) })) });
     }
+    const plugin = found.size ? await call(desktop, { action: 'install-plugin', token: opened.token }) : null;
     return {
       directory: opened.path,
       voices,
@@ -124,8 +131,9 @@ export async function writeRpgMakerSync({ pending, resolveAsset, replaceTaken = 
       updated: changes.reduce((sum, change) => sum + change.updated, 0),
       voicedMarkers: edits.filter(edit => edit.marker.startsWith('<voice:')).length,
       files: written.written.map(file => file.name),
-      backup: written.backup,
-      backupIn: written.backupIn
+      backup: written.backup ?? plugin?.backup ?? null,
+      backupIn: written.backupIn ?? plugin?.backupIn ?? null,
+      plugin
     };
   } finally {
     await closeRpgMakerSync(pending, desktop);
@@ -136,11 +144,14 @@ export async function writeRpgMakerSync({ pending, resolveAsset, replaceTaken = 
 export function describeRpgMakerResult(result) {
   const where = result.backupIn === 'project' ? `工程文件夹的 ${result.backup}` : ` RPG Maker 工程的 ${result.backup}`;
   const data = result.files.length
-    ? `加标记 ${result.inserted} 句、改标记 ${result.updated} 句（改了 ${result.files.length > 3 ? `${result.files.slice(0, 3).join('、')} 等 ${result.files.length} 个文件` : result.files.join('、')}，旧文件备份在${where}）`
+    ? `${[result.inserted && `加标记 ${result.inserted} 句`, result.updated && `改标记 ${result.updated} 句`].filter(Boolean).join('、')}（改了 ${result.files.length > 3 ? `${result.files.slice(0, 3).join('、')} 等 ${result.files.length} 个文件` : result.files.join('、')}，旧文件备份在${where}）`
     : '标记都已经是最新的，data 没改';
   const pack = result.voices;
   const voices = !pack ? ''
     : pack.tally.written.length || pack.skipped.length ? `配音（${RPGMAKER_VOICE_FOLDER}/）：${describeVoiceTally(pack.tally)}${pack.skipped.length ? `；没导出：${pack.skipped.join('、')}` : ''}。`
     : `还没有配音；voice-manifest.csv / .json 列了这 ${pack.entries.length} 句和它们的台词 ID，可以拿去录音。`;
-  return `已写回 ${result.directory}：${data}。${voices}游戏里要装 Replay Lab 的 RPG Maker 插件才会播放。`;
+  const plugin = result.plugin;
+  const installed = !plugin ? '' : plugin.status === 'created' ? `插件放进了 ${plugin.path}` : plugin.status === 'updated' ? `插件 ${plugin.path} 更新了` : `插件 ${plugin.path} 没变`;
+  const play = plugin?.enabled ? '，在「插件管理」里已经是 ON，游戏里有配音的句子会播放。' : `${installed ? '。' : ''}在 RPG Maker 的「插件管理」里加上 ReplayLabVoice、设为 ON，游戏里才会播放。`;
+  return `已写回 ${result.directory}：${data}。${voices}${installed}${play}`;
 }

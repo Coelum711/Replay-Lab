@@ -12,8 +12,13 @@ import {BACKUP_FOLDER,stamp,safeName} from './voice-pack.mjs';
  * save by RPG Maker (or anything else) in between stops it; the old file is first copied into the
  * open Replay Lab project (exports/RPG Maker 备份/<time>_<game>/data/), outside the game, or without
  * one into .replaylab-backup/<time>/data/ in the game folder (where voice-pack backups go too).
+ * The one other file it writes is the playback plugin js/plugins/ReplayLabVoice.js, built here
+ * from Replay Lab's own copy (desktop/engines/rpgmaker/), never from what the window sends.
  */
 export const RPGMAKER_BACKUP_FOLDER='exports/RPG Maker 备份';
+export const RPGMAKER_PLUGIN='js/plugins/ReplayLabVoice.js';
+const PLUGIN_TEMPLATE=new URL('./engines/rpgmaker/ReplayLabVoice.js',import.meta.url);
+const VOICE_ID=/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 const READABLE=/^(System|Actors|MapInfos|CommonEvents|Troops|Map\d{3,})\.json$/i;
 const WRITABLE=/^(CommonEvents|Troops|Map\d{3,})\.json$/i;
 const MAX_FILE=64*1024*1024,MAX_TOTAL=512*1024*1024;
@@ -38,6 +43,27 @@ export function onlyMarkersDiffer(before,after){
   return before===after;
 }
 
+/**
+ * The plugin with every voice in audio/voice/ listed as `@requiredAssets`, so deploying with
+ * 「排除未使用的文件」 keeps them although no event names them.
+ */
+export function rpgMakerVoicePlugin(template,ids=[]){
+  const assets=[...new Set(ids)].filter(id=>VOICE_ID.test(id)&&!id.endsWith('.')).sort().map(id=>` * @requiredAssets audio/voice/${id}`);
+  const eol=template.includes('\r\n')?'\r\n':'\n';
+  return template.replace(/^ \* @replaylab-assets\r?\n/m,assets.length?assets.join(eol)+eol:'');
+}
+
+/** Whether RPG Maker's plugin list (js/plugins.js, only read) has ReplayLabVoice, and on: true / false / null when there is no such list. */
+export function rpgMakerPluginEnabled(pluginsJs){
+  const text=String(pluginsJs??''),start=text.indexOf('['),end=text.lastIndexOf(']');
+  if(start<0||end<start)return null;
+  try{
+    const list=JSON.parse(text.slice(start,end+1));
+    const entry=Array.isArray(list)?list.find(item=>item&&item.name==='ReplayLabVoice'):null;
+    return entry?entry.status===true:false;
+  }catch{return null;}
+}
+
 export class RpgMakerProjects{
   files=new WorkspaceFiles();sessions=new Map();
   /** `workspaces`: the app's project-folder broker, so backups can go into the open project. */
@@ -50,7 +76,7 @@ export class RpgMakerProjects{
     let project=null;
     if(workspaceId&&this.workspaces){try{this.workspaces.root(String(workspaceId));project=String(workspaceId);}catch{}}
     const token=randomUUID();
-    this.sessions.set(token,{id:grant.id,label:grant.label,path:grant.path,project});
+    this.sessions.set(token,{id:grant.id,label:grant.label,path:grant.path,project,backup:null});
     return {token,label:grant.label,path:grant.path,backupIn:project?'project':'folder'};
   }
   session(token){const session=this.sessions.get(token);if(!session)throw Error('RPG Maker 工程已关闭，请重新选择');return session;}
@@ -97,17 +123,52 @@ export class RpgMakerProjects{
       if(!onlyMarkersDiffer(previous,next))throw Error(`${name} 里除了 <voice:…> / <line:…> 注释还有别的改动，没有写回`);
       checked.push({name,relative,bytes});
     }
-    const backup=await this.claimBackup(session),written=[];
+    const written=[];
     for(const file of checked){
-      const to=await backup.files.resolve(backup.id,`${backup.folder}/data/${file.name}`,{createParents:true});
-      // Copy, not move: the old file stays in place until the new one is completely written.
-      await fs.copyFile(await this.files.resolve(session.id,file.relative),to,fs.constants.COPYFILE_EXCL);
+      await this.backUp(session,file.relative);
       await this.files.write(session.id,file.relative,file.bytes);
       written.push({name:file.name,hash:sha256(file.bytes)});
     }
-    return {written,backup:backup.folder,backupIn:session.project?'project':'folder'};
+    return {written,backup:session.backup.folder,backupIn:session.project?'project':'folder'};
   }
-  /** One backup folder per write, claimed with mkdir so two writes in the same second do not mix. */
+  /** The plugin as it is now: whether the file is there and whether RPG Maker's plugin list has it on. */
+  async pluginStatus(token){
+    const session=this.session(token);
+    const installed=await this.files.exists(session.id,RPGMAKER_PLUGIN);
+    const list=await this.files.exists(session.id,'js/plugins.js')?Buffer.from(await this.files.read(session.id,'js/plugins.js')).toString('utf8'):null;
+    return {path:RPGMAKER_PLUGIN,installed,enabled:list===null?null:rpgMakerPluginEnabled(list)};
+  }
+  /**
+   * Puts the playback plugin into js/plugins/ (built from Replay Lab's copy, listing the voices now
+   * in audio/voice/), updating it in place; RPG Maker's own plugin list is left to the author.
+   */
+  async installPlugin(token){
+    const session=this.session(token),ids=[];
+    if(await this.files.exists(session.id,'audio/voice')){
+      for(const entry of await fs.readdir(await this.files.resolve(session.id,'audio/voice'),{withFileTypes:true}))
+        if(entry.isFile()&&/\.ogg$/i.test(entry.name))ids.push(entry.name.slice(0,-4));
+    }
+    const bytes=Buffer.from(rpgMakerVoicePlugin(await fs.readFile(PLUGIN_TEMPLATE,'utf8'),ids),'utf8');
+    let status='created';
+    if(await this.files.exists(session.id,RPGMAKER_PLUGIN)){
+      if(Buffer.compare(Buffer.from(await this.files.read(session.id,RPGMAKER_PLUGIN)),bytes)===0)status='unchanged';
+      else{status='updated';await this.backUp(session,RPGMAKER_PLUGIN);}
+    }
+    if(status!=='unchanged')await this.files.write(session.id,RPGMAKER_PLUGIN,bytes);
+    return {...await this.pluginStatus(token),status,voices:new Set(ids.filter(id=>VOICE_ID.test(id))).size,...(session.backup&&status==='updated'?{backup:session.backup.folder,backupIn:session.project?'project':'folder'}:{})};
+  }
+  /**
+   * Copies a file of the game into this session's backup folder before it is replaced: one folder
+   * per write-back, and a file already copied in it keeps the version from before Replay Lab touched it.
+   */
+  async backUp(session,relative){
+    session.backup??=await this.claimBackup(session);
+    const to=await session.backup.files.resolve(session.backup.id,`${session.backup.folder}/${relative}`,{createParents:true});
+    // Copy, not move: the old file stays in place until the new one is completely written.
+    try{await fs.copyFile(await this.files.resolve(session.id,relative),to,fs.constants.COPYFILE_EXCL);}
+    catch(error){if(error.code!=='EEXIST')throw error;}
+  }
+  /** A new backup folder, claimed with mkdir so two write-backs in the same second do not mix. */
   async claimBackup(session){
     const store=session.project
       ?{files:this.workspaces,id:session.project,folder:RPGMAKER_BACKUP_FOLDER,name:`${stamp()}_${safeName(session.label)}`}
