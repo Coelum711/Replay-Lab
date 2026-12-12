@@ -5,6 +5,7 @@ import type { MediaAsset, ReplayLine, ReplayProject } from '../core/types.js';
 import { buildScriptOutline } from '../editor/outline.js';
 import { isTranslationCacheValid, resolveCachedSpeech, resolveSpeechPolicy } from '../speech/policy.js';
 import { listVoiceTakes } from '../speech/takes.js';
+import { noteRecordingText, recordingText } from '../speech/recording-text.js';
 
 /**
  * 配音包: every voiced line as `voice/<台词 ID>.ogg|.wav` plus a CSV and a JSON list of all lines, so
@@ -49,16 +50,25 @@ export function currentSpokenText(project: ReplayProject, line: ReplayLine): str
 
 /**
  * 未配音 without a recording; 待重录 when marked for a redo in the listening pass; 文字改过 when the
- * recording was generated for other words than the line says now; otherwise 已确认. Hand-imported
- * audio carries no text, so it counts as 已确认 unless marked.
+ * recording says other words than the line says now (known from the text it was generated from,
+ * or noted when a re-import reworded the line); otherwise 已确认. Hand-imported audio nobody
+ * described counts as 已确认 unless marked.
  */
 export function voiceStatus(project: ReplayProject, line: ReplayLine): VoiceStatus {
   const asset = boundVoiceAsset(project, line);
   if (!asset) return 'unvoiced';
   if (line.metadata?.voiceReview === 'redo') return 'redo';
-  const recorded = asset.metadata?.speechText;
-  if (typeof recorded === 'string' && comparable(recorded) !== comparable(currentSpokenText(project, line))) return 'text-changed';
+  const recorded = recordingText(line, asset);
+  if (recorded !== undefined && comparable(recorded) !== comparable(currentSpokenText(project, line))) return 'text-changed';
   return 'confirmed';
+}
+
+/** "This take is fine for the new wording": the line counts as 已确认 until its words change again. */
+export function keepRecordingForCurrentText(project: ReplayProject, line: ReplayLine): boolean {
+  const asset = boundVoiceAsset(project, line);
+  if (!asset) return false;
+  noteRecordingText(line, asset, currentSpokenText(project, line));
+  return true;
 }
 
 const STRENGTH_LABELS: Record<string, string> = { subtle: '轻', natural: '自然', strong: '强' };
