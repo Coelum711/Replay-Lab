@@ -268,10 +268,27 @@ function applyScriptReimport(imported,label='重新导入剧本'){
   project=normalizeReplayProject(result.project);selectedIndex=0;selectedBeatId=null;selectedLineIds.clear();collapsedGroups.clear();searchCursor=-1;performanceClipboard=null;if(!project.characters.some(c=>c.id===selectedCharacterId))selectedCharacterId=project.characters[0]?.id||null;invalidateMediaCaches();scheduleSave(label,'script-reimport');renderAll();
   const ambiguity=result.report.ambiguousNames.length?` · ${result.report.ambiguousNames.length} 个导入名字有歧义，已保留为独立角色等待确认合并`:'';
   const retained=result.report.unusedRetainedCharacters?` · 另保留 ${result.report.unusedRetainedCharacters} 个当前新剧本未使用的旧角色（素材不会删除）`:'';
-  const lineReuse=result.report.reusedLineAuthoring?` · 保留 ${result.report.reusedLineAuthoring} 句已有演出`:'';const cueReuse=result.report.matchedByCueId?` · 其中 ${result.report.matchedByCueId} 句按台词 ID 对上`:'';const commandReuse=result.report.preservedCommands?` · 保留 ${result.report.preservedCommands} 条导演指令`:'';
+  const lineReuse=result.report.reusedLineAuthoring?` · 保留 ${result.report.reusedLineAuthoring} 句已有演出`:'';const cueReuse=[result.report.matchedByCueId?`${result.report.matchedByCueId} 句按台词 ID 对上`:'',result.report.matchedBySimilarText?`${result.report.matchedBySimilarText} 句按相似文字对上`:''].filter(Boolean).map(text=>` · 其中 ${text}`).join('');const commandReuse=result.report.preservedCommands?` · 保留 ${result.report.preservedCommands} 条导演指令`:'';
   $('#importStatus').textContent=`${label}：${result.report.lines} 行 · 复用 ${result.report.reusedCharacters} 个已有角色 · 新建 ${result.report.createdCharacters} 个角色${lineReuse}${cueReuse}${commandReuse}${retained}${ambiguity}`;
-  $('#importDetails').open=false;
+  renderReimportChanges(result.report.voiceTextChanged);
+  // Lines that kept a recording made for other words are listed for checking, so leave the panel open.
+  $('#importDetails').open=result.report.voiceTextChanged.length>0;
   return result;
+}
+/** After a re-import: every line that kept its recording although its words changed, old → new; click to go there. */
+function renderReimportChanges(changes){
+  const host=$('#reimportChanges');if(!host)return;host.replaceChildren();host.hidden=!changes.length;if(!changes.length)return;
+  const box=document.createElement('details');box.open=true;
+  const summary=document.createElement('summary');summary.textContent=`${changes.length} 句沿用了原来的配音，但文字改过（状态是“文字改过”，配音还没重录）`;
+  const list=document.createElement('ol');list.className='reimport-changes';
+  for(const change of changes.slice(0,300)){
+    const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='small';
+    button.textContent=`${change.cueId} ${charName(project.lines.find(line=>line.id===change.lineId)?.speakerId)}：${change.before} → ${change.after}`;
+    button.onclick=()=>{const index=project.lines.findIndex(line=>line.id===change.lineId);if(index<0)return;selectedBeatId=null;selectedIndex=index;renderAll();scrollActiveLineIntoView()};
+    item.append(button);list.append(item);
+  }
+  const hint=document.createElement('div');hint.className='muted';hint.textContent=`${changes.length>300?`只列出前 300 句。`:''}在「声音」窗口的审听台选“只看文字改过”，可以逐句试听、重录，或者保留原来的配音。`;
+  box.append(summary,list,hint);host.append(box);
 }
 function syncBatchMode(){document.body.classList.toggle('batch-mode',!!selectedLineIds.size||!!$('#batchDetails')?.open)}
 function updateSelectionUi(){const n=selectedLineIds.size;$('#selectionCount').textContent=`${n} 已选`;$('#selectionCount').hidden=!n;$('#batchSummary').textContent=n?`${n} 句已选`:'未选择';$('#selectionTools').hidden=!n;$('#pastePerformanceSelected').disabled=!performanceClipboard||!n;$('#deleteSelected').disabled=!n;$('#applyBatch').disabled=!n;syncBatchMode()}
@@ -297,6 +314,7 @@ async function setProject(next,label='',recovery=null){
   closePlaytest(); player?.stop(); invalidateMediaCaches(); project=normalizeReplayProject(next); selectedIndex=0;selectedBeatId=null;selectedLineIds.clear();collapsedGroups.clear();searchCursor=-1;performanceClipboard=null;selectedCharacterId=project.characters[0]?.id||null;history.reset(project,label||'打开工程');$('#pastePerformance').disabled=true;
   await saveIfConnected(); scheduleRecovery(); renderAll();
   $('#importStatus').textContent=`${label?label+' · ':''}${project.lines.length} 行 · ${project.characters.length} 角色`;
+  renderReimportChanges([]);
 }
 
 function showWorkspaceConflict(error){

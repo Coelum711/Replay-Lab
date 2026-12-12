@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { JSDOM } from 'jsdom';
+import { normalizeReplayProject, parseStoryScriptWithCueIds, voiceStatus } from '../dist/index.js';
+
+test('the listening pass can show only 文字改过 lines and keep a take for the new words', async () => {
+  const dom = new JSDOM(await readFile(new URL('../web/index.html', import.meta.url), 'utf8'));
+  const { document: doc } = dom.window;
+  Object.assign(globalThis, { document: doc, Option: dom.window.Option });
+  const { createVoiceReview } = await import('../web/voice-review-controller.js');
+  const project = normalizeReplayProject(parseStoryScriptWithCueIds('亚瑟：第一句。\n王耀：第二句。'));
+  project.assets = project.lines.map((line, i) => ({ id: `a${i}`, kind: 'voice', name: 'x', metadata: { duration: 1, speechText: i ? '第二句话。' : line.text } }));
+  project.lines.forEach((line, i) => { line.audioAssetId = `a${i}`; });
+  let changed = 0;
+  createVoiceReview({ root: doc, getProject: () => project, audioBlob: async () => new Blob(['x']), isBusy: () => false, regenerate: async () => {}, onChanged() { changed += 1; }, listTakes: () => [], activateTake: async () => {} });
+  const $ = selector => doc.querySelector(selector), visible = () => [...doc.querySelectorAll('#vrRows tr:not([hidden])')];
+  $('#vrFilter').value = 'text-changed';
+  $('#vrFilter').dispatchEvent(new dom.window.Event('change'));
+  assert.equal(visible().length, 1);
+  assert.match(visible()[0].textContent, /第二句。/);
+  assert.match(visible()[0].textContent, /文字改过/);
+  const keep = [...visible()[0].querySelectorAll('button')].find(button => button.textContent === '保留这条');
+  keep.click();
+  assert.equal(changed, 1);
+  assert.equal(voiceStatus(project, project.lines[1]), 'confirmed');
+  assert.equal(visible().length, 0, 'kept takes leave the 文字改过 list');
+  $('#vrFilter').value = 'all';
+  $('#vrFilter').dispatchEvent(new dom.window.Event('change'));
+  assert.equal(visible().length, 2);
+  assert.equal(visible().some(row => /保留这条/.test(row.textContent)), false);
+});

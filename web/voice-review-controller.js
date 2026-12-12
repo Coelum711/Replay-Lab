@@ -1,3 +1,5 @@
+import { keepRecordingForCurrentText, voiceStatus } from '../dist/index.js';
+
 /** Listening pass after a batch: filter, play through, mark bad takes, regenerate only those. */
 export function createVoiceReview({ root, getProject, audioBlob, isBusy, regenerate, onChanged, listTakes, activateTake }) {
   const $ = selector => root.querySelector(selector);
@@ -27,6 +29,7 @@ export function createVoiceReview({ root, getProject, audioBlob, isBusy, regener
     return project.lines.filter(line => line.audioAssetId && assetOf(line)?.kind === 'voice'
       && (!character || line.speakerId === character)
       && (filter !== 'redo' || isRedo(line))
+      && (filter !== 'text-changed' || voiceStatus(project, line) === 'text-changed')
       && (filter !== 'short' || looksShort(line, Number(assetOf(line)?.metadata?.duration) || 0)));
   }
   function syncCharacters() {
@@ -61,6 +64,14 @@ export function createVoiceReview({ root, getProject, audioBlob, isBusy, regener
     const count = listTakes(project, line).length;
     const versions = document.createElement('button'); versions.textContent = `版本 ${count + 1}`; versions.disabled = !count; versions.dataset.versions = '1';
     const tools = document.createElement('div'); tools.className = 'row'; tools.append(roll, versions);
+    if (voiceStatus(project, line) === 'text-changed') {
+      // The words changed after this take was made (e.g. a re-imported script): re-roll it, or keep it as is.
+      const changed = document.createElement('small'); changed.className = 'muted'; changed.textContent = '文字改过';
+      const keep = document.createElement('button'); keep.textContent = '保留这条';
+      keep.title = '听过了，这条配音按现在的文字也能用：不再算“文字改过”';
+      keep.addEventListener('click', () => { if (keepRecordingForCurrentText(getProject(), line)) { onChanged(); refresh(); } });
+      tools.append(changed, keep);
+    }
     tr.append(cell(play), cell(redo), cell(number), cell(speakerName(line)), cell(line.text), cell(line.speech?.textOverride || '（按原文）'), cell(length), cell(tools));
     const panel = document.createElement('tr'); panel.hidden = true;
     versions.addEventListener('click', () => { seen(); panel.hidden = !panel.hidden; if (!panel.hidden) renderTakes(line, panel); });

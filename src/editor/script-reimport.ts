@@ -2,7 +2,19 @@ import { createCharacter } from '../core/project.js';
 import { makeId } from '../core/id.js';
 import { resolveCharacterName } from '../core/character-name.js';
 import { cueIdKey, ensureCueIds, isValidCueId, lineHasCueSlot } from '../core/cue-ids.js';
+import { stripTextTags } from '../core/text-tags.js';
 import type { ReplayLine, ReplayProject, ScenePatch } from '../core/types.js';
+import { noteRecordingText, recordingText } from '../speech/recording-text.js';
+import { lineLikeness, longestOrderedRun, matchText, pairMutualBest } from './line-matching.js';
+
+/** A matched line that keeps its recording although the words it should say changed. */
+export interface ScriptReimportVoiceChange {
+  cueId: string;
+  lineId: string;
+  /** What was said before (the 裏文 when there is one). */
+  before: string;
+  after: string;
+}
 
 export interface ScriptReimportReport {
   lines: number;
@@ -14,6 +26,10 @@ export interface ScriptReimportReport {
   reusedLineAuthoring: number;
   /** Script rows that found their line by its 台词 ID marker (counted in reusedLineAuthoring when kept). */
   matchedByCueId: number;
+  /** Lines found again although their words changed (other punctuation, or a similar line in the same place). */
+  matchedBySimilarText: number;
+  /** Matched lines with a recording whose words changed: listed for the author, marked 文字改过. */
+  voiceTextChanged: ScriptReimportVoiceChange[];
   /** Manually-authored /director command rows reinserted around surviving source lines. */
   preservedCommands: number;
   ambiguousNames: string[];
@@ -49,6 +65,13 @@ export function remapLineCharacters(line: ReplayLine, idMap: Map<string, string>
   }
   if (clone.command?.characterId) clone.command.characterId = remap(clone.command.characterId);
   return clone;
+}
+
+/** How far apart (in lines) a similar line may sit from its old place inside one stretch of script. */
+const SIMILAR_WINDOW = 40;
+
+function withWords(prefix: string, words: string | null): string | null {
+  return words === null ? null : prefix + words;
 }
 
 function lineSourceKey(line: ReplayLine): string {
@@ -92,6 +115,9 @@ function preserveLineAuthoring(imported: ReplayLine, previous: ReplayLine): Repl
   if (previous.textEffect && previous.textEffect !== 'all') next.textEffect = previous.textEffect;
   if (previous.textEffectDuration !== null && previous.textEffectDuration !== undefined) next.textEffectDuration = previous.textEffectDuration;
   if (hasAuthoredSpeech(previous)) next.speech = structuredClone(previous.speech);
+  // A 裏文 written in the script is the author's latest word and wins over the carried one.
+  const scriptedSpoken = imported.speech?.textOverride;
+  if (scriptedSpoken) next.speech = { ...next.speech, textOverride: scriptedSpoken };
   if (previous.duration !== null && previous.duration !== undefined) next.duration = previous.duration;
   if (previous.expressionMode === 'set' || (previous.expression && previous.expression !== 'default')) { next.expression = previous.expression ?? 'default'; next.expressionMode = 'set'; }
   if (previous.pose) next.pose = previous.pose;
@@ -179,47 +205,111 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
     for (const line of remappedLines) delete line.cueId;
   }
 
-  const previousBySource = new Map<string, ReplayLine[]>();
-  for (const line of current.lines) {
-    if (line.type === 'command' || claimed.has(line)) continue;
-    const key = lineSourceKey(line);
-    const queue = previousBySource.get(key) ?? [];
-    queue.push(line);
-    previousBySource.set(key, queue);
-  }
+  // Then by text, from strict to loose (see line-matching.ts): the same shown text; the same 裏文;
+  // the same words with other punctuation or spacing; last, a similar line by the same speaker in
+  // the same stretch of script. A key shared by a different number of lines on each side is
+  // ambiguous: there is no telling which copy owned which voice or staging, so none is carried.
+  const matches = new Map<number, { previous: ReplayLine; similar: boolean }>();
+  for (const [index, previous] of cueMatches) matches.set(index, { previous, similar: false });
+  const spokenOf = (line: ReplayLine) => stripTextTags(line.speech?.textOverride || line.text).replace(/\s+/g, ' ').trim();
+  const pairByKey = (incomingKey: (line: ReplayLine) => string | null, existingKey: (line: ReplayLine) => string | null, similar: boolean) => {
+    const incoming = new Map<string, number[]>();
+    const existing = new Map<string, ReplayLine[]>();
+    remappedLines.forEach((line, index) => {
+      if (line.type === 'command' || matches.has(index)) return;
+      const key = incomingKey(line);
+      if (key === null) return;
+      const list = incoming.get(key);
+      if (list) list.push(index); else incoming.set(key, [index]);
+    });
+    for (const line of current.lines) {
+      if (line.type === 'command' || claimed.has(line)) continue;
+      const key = existingKey(line);
+      if (key === null) continue;
+      const list = existing.get(key);
+      if (list) list.push(line); else existing.set(key, [line]);
+    }
+    for (const [key, indexes] of incoming) {
+      const lines = existing.get(key);
+      if (!lines || (lines.length !== indexes.length && (lines.length > 1 || indexes.length > 1))) continue;
+      indexes.forEach((index, n) => {
+        const previous = lines[n];
+        if (!previous) return;
+        claimed.add(previous);
+        matches.set(index, { previous, similar });
+      });
+    }
+  };
+  const who = (line: ReplayLine) => `${line.speakerId}\u0000${line.type}\u0000`;
+  const loose = (text: string) => { const words = matchText(text); return words ? words : null; };
+  pairByKey(lineSourceKey, lineSourceKey, false);
+  // 表里: when the script gives a 裏文, the spoken words decide; the shown text may have changed freely.
+  pairByKey(line => line.speech?.textOverride ? who(line) + spokenOf(line) : null, line => who(line) + spokenOf(line), false);
+  pairByKey(line => line.speech?.textOverride ? null : withWords(who(line), loose(line.text)), line => withWords(who(line), loose(line.text)), true);
+  pairByKey(line => line.speech?.textOverride ? withWords(who(line), loose(line.speech.textOverride)) : null, line => withWords(who(line), loose(spokenOf(line))), true);
 
-  const importedCounts = new Map<string, number>();
-  for (const [index, line] of remappedLines.entries()) {
-    if (cueMatches.has(index)) continue;
-    const key = lineSourceKey(line);
-    importedCounts.set(key, (importedCounts.get(key) ?? 0) + 1);
-  }
-  const ambiguousDuplicateKeys = new Set<string>();
-  for (const [key, queue] of previousBySource) {
-    const nextCount = importedCounts.get(key) ?? 0;
-    if (queue.length !== nextCount && (queue.length > 1 || nextCount > 1)) ambiguousDuplicateKeys.add(key);
+  // Similar lines: only between neighbours that already matched in order, by the same speaker,
+  // within a quarter of the characters, and only when each is the other's single best candidate.
+  const existingIndex = new Map(current.lines.map((line, index) => [line, index] as const));
+  const anchors = longestOrderedRun([...matches].map(([incoming, match]) => ({ incoming, existing: existingIndex.get(match.previous) ?? -1 })).filter(pair => pair.existing >= 0).sort((a, b) => a.incoming - b.incoming));
+  const bounds = [{ incoming: -1, existing: -1 }, ...anchors, { incoming: remappedLines.length, existing: current.lines.length }];
+  for (let k = 0; k + 1 < bounds.length; k += 1) {
+    const from = bounds[k]!, to = bounds[k + 1]!;
+    const incoming: number[] = [], existing: number[] = [];
+    for (let i = from.incoming + 1; i < to.incoming; i += 1) if (remappedLines[i]!.type !== 'command' && !matches.has(i)) incoming.push(i);
+    for (let j = from.existing + 1; j < to.existing; j += 1) if (current.lines[j]!.type !== 'command' && !claimed.has(current.lines[j]!)) existing.push(j);
+    if (!incoming.length || !existing.length) continue;
+    const scale = existing.length / incoming.length;
+    const candidates: Array<{ incoming: number; existing: number; score: number }> = [];
+    const wordCache = new Map<string, string>();
+    const wordsOf = (j: number, spoken: boolean) => {
+      const key = `${spoken ? 's' : 't'}${j}`;
+      let words = wordCache.get(key);
+      if (words === undefined) { const previous = current.lines[j]!; words = matchText(spoken ? spokenOf(previous) : previous.text); wordCache.set(key, words); }
+      return words;
+    };
+    incoming.forEach((i, a) => {
+      const line = remappedLines[i]!, override = line.speech?.textOverride;
+      const words = matchText(override || line.text);
+      if (!words) return;
+      // Only around the same relative place in this stretch of script.
+      const centre = Math.round(a * scale);
+      for (let b = Math.max(0, centre - SIMILAR_WINDOW); b <= Math.min(existing.length - 1, centre + SIMILAR_WINDOW); b += 1) {
+        const j = existing[b]!, previous = current.lines[j]!;
+        if (previous.speakerId !== line.speakerId || previous.type !== line.type) continue;
+        const score = lineLikeness(words, wordsOf(j, !!override));
+        if (score > 0) candidates.push({ incoming: i, existing: j, score });
+      }
+    });
+    for (const pair of pairMutualBest(candidates)) {
+      const previous = current.lines[pair.existing]!;
+      claimed.add(previous);
+      matches.set(pair.incoming, { previous, similar: true });
+    }
   }
 
   let reusedLineAuthoring = 0;
+  let matchedBySimilarText = 0;
+  const voiceTextChanged: ScriptReimportVoiceChange[] = [];
   const authoredLines = remappedLines.map((remapped, index) => {
-    const byCue = cueMatches.get(index);
-    if (byCue) {
-      // Same ID but another speaker or kind of line: the old voice, face and staging belong to
-      // someone else, so only the ID carries over.
-      if (byCue.speakerId !== remapped.speakerId || byCue.type !== remapped.type) return { ...remapped, cueId: byCue.cueId };
-      reusedLineAuthoring += 1;
-      return preserveLineAuthoring(remapped, byCue);
-    }
-    const key = lineSourceKey(remapped);
-    // When the count of identical duplicate lines changed, there is no stable way
-    // to know which duplicate owned which expression/audio/staging. Prefer losing
-    // that local carry-over over silently attaching it to the wrong occurrence.
-    if (ambiguousDuplicateKeys.has(key)) return remapped;
-    const queue = previousBySource.get(key);
-    const previous = queue?.shift();
-    if (!previous) return remapped;
+    const match = matches.get(index);
+    if (!match) return remapped;
+    const previous = match.previous;
+    // Same ID but another speaker or kind of line: the old voice, face and staging belong to
+    // someone else, so only the ID carries over.
+    if (cueMatches.has(index) && (previous.speakerId !== remapped.speakerId || previous.type !== remapped.type)) return { ...remapped, cueId: previous.cueId };
     reusedLineAuthoring += 1;
-    return preserveLineAuthoring(remapped, previous);
+    if (match.similar) matchedBySimilarText += 1;
+    const next = preserveLineAuthoring(remapped, previous);
+    const before = spokenOf(previous), after = spokenOf(next);
+    const asset = next.audioAssetId ? current.assets.find(item => item.id === next.audioAssetId) : undefined;
+    if (asset && before !== after) {
+      // The recording still says the old words: remember them for audio that never knew its text,
+      // so the line shows as 文字改过 until it is re-recorded or kept on purpose.
+      if (recordingText(next, asset) === undefined) noteRecordingText(next, asset, before);
+      voiceTextChanged.push({ cueId: next.cueId ?? '', lineId: next.id, before, after });
+    }
+    return next;
   });
 
   // Director commands are authored editing decisions, not imported Log content.
@@ -273,6 +363,8 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
       unusedRetainedCharacters,
       reusedLineAuthoring,
       matchedByCueId: cueMatches.size,
+      matchedBySimilarText,
+      voiceTextChanged,
       preservedCommands,
       ambiguousNames: [...new Set(ambiguousNames)]
     }
