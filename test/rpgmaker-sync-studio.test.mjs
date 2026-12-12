@@ -31,7 +31,7 @@ test('配音包 → RPG Maker: the button reads the game and shows what would ch
     voicePack:answer(request=>request.action==='write'?packs.write(request.token,request.path,request.data):request.action==='read-manifest'?packs.readManifest(request.token):packs.close(request.token)),
     rpgMaker:answer(async request=>{
       if(request.action==='choose'){asked.push(request);const opened=await games.open(root);return {...opened,voice:await packs.open(opened.path)};}
-      return request.action==='read'?games.read(request.token):request.action==='write'?games.write(request.token,request.files):games.close(request.token);
+      return request.action==='read'?games.read(request.token):request.action==='write'?games.write(request.token,request.files):request.action==='plugin-status'?games.pluginStatus(request.token):request.action==='install-plugin'?games.installPlugin(request.token):games.close(request.token);
     })
   };
   t.after(async()=>{await new Promise(r=>setTimeout(r,700));globalThis.replayDesktop=bridge;packs.dispose();games.dispose();Object.assign(IndexedDbProjectRecoveryStore.prototype,methods);for(const [key,value] of previous)globalThis[key]=value;w.close();});
@@ -65,7 +65,7 @@ test('配音包 → RPG Maker: the button reads the game and shows what would ch
   $('exportVoicePack').click();await tick(80);
   $('confirmRpgMakerSync').click();await tick(300);
   assert.equal($('rpgMakerSyncPreview').hidden,true);
-  assert.match($('voicePackStatus').textContent,/^已写回 .+：加标记 5 句、改标记 1 句（改了 Map002\.json、Map001\.json、CommonEvents\.json 等 4 个文件，旧文件备份在 RPG Maker 工程的 \.replaylab-backup\/[\d_-]+）。还没有配音；voice-manifest\.csv \/ \.json 列了这 6 句和它们的台词 ID，可以拿去录音。游戏里要装 Replay Lab 的 RPG Maker 插件才会播放。$/);
+  assert.match($('voicePackStatus').textContent,/^已写回 .+：加标记 5 句、改标记 1 句（改了 Map002\.json、Map001\.json、CommonEvents\.json 等 4 个文件，旧文件备份在 RPG Maker 工程的 \.replaylab-backup\/[\d_-]+）。还没有配音；voice-manifest\.csv \/ \.json 列了这 6 句和它们的台词 ID，可以拿去录音。插件放进了 js\/plugins\/ReplayLabVoice\.js。在 RPG Maker 的「插件管理」里加上 ReplayLabVoice、设为 ON，游戏里才会播放。$/);
   const beach=JSON.parse(await fs.readFile(path.join(root,'data/Map002.json'),'utf8'));
   assert.deepEqual(beach.events[1].pages[0].list[0],{code:108,indent:0,parameters:['<line:L0043>']});
   assert.equal($('exportVoicePack').disabled,false);

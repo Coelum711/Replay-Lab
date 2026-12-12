@@ -167,6 +167,8 @@ async function start(){
     switch(request.action){
       case 'read':return rpgMakers.read(request.token);
       case 'write':return rpgMakers.write(request.token,request.files);
+      case 'plugin-status':return rpgMakers.pluginStatus(request.token);
+      case 'install-plugin':return rpgMakers.installPlugin(request.token);
       case 'close':rpgMakerOwners.delete(request.token);rpgMakers.close(request.token);return null;
       default:throw Error('未知 RPG Maker 操作');
     }
