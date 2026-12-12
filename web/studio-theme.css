@@ -89,37 +89,38 @@ body.voice-shell{padding:0;background:#191b22}.voice-shell>.shell{max-width:1120
 .prosody-editor summary { cursor:pointer; font-weight:600; }
 .prosody-editor .disclosure { gap:12px; }
 .prosody-editor p { margin:0; }
-/* Intonation curve editor (web/prosody-curve-editor.js): Studio 朗读 panel and the 声音 page. */
+/* Intonation curve editor (web/prosody-curve-editor.js): Studio 朗读 panel and the 声音 page.
+   Colours name the skin token they mean, with the classic colour as fallback (the classic skin defines no --rl-* tokens). */
 .prosody-curve-editor { display:grid; gap:6px; min-width:0; }
 .prosody-curve-frame { overflow:hidden; min-width:0; border-radius:10px; }
-.prosody-curve { display:block; width:100%; height:232px; background:#19191f; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; font-family:inherit; }
+.prosody-curve { display:block; width:100%; height:232px; background:var(--rl-bg, #19191f); border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; font-family:inherit; }
 .prosody-curve.disabled { opacity:.55; }
 .prosody-curve.disabled .prosody-plot,.prosody-curve.disabled .prosody-handle { cursor:not-allowed; }
-.prosody-plot { fill:#1e1c26; stroke:#3b3746; cursor:crosshair; }
-.prosody-zero { stroke:#a7a1b5; stroke-dasharray:5 4; pointer-events:none; }
-.prosody-grid { stroke:#37333f; pointer-events:none; }
-.prosody-grid.minor { stroke:#292731; }
-.prosody-wave { stroke:#9d96b0; stroke-width:1.2; opacity:.2; fill:none; pointer-events:none; }
+.prosody-plot { fill:var(--rl-surface, #1e1c26); stroke:var(--rl-border-strong, #3b3746); cursor:crosshair; }
+.prosody-zero { stroke:var(--rl-text-3, #a7a1b5); stroke-dasharray:5 4; pointer-events:none; }
+.prosody-grid { stroke:var(--rl-border, #37333f); pointer-events:none; }
+.prosody-grid.minor { stroke:var(--rl-surface-2, #292731); }
+.prosody-wave { stroke:var(--rl-text-3, #9d96b0); stroke-width:1.2; opacity:.2; fill:none; pointer-events:none; }
 .prosody-line { stroke:var(--prosody-accent); stroke-width:2.5; stroke-linecap:round; fill:none; pointer-events:none; }
 .prosody-guide { stroke:var(--prosody-accent); stroke-opacity:.45; stroke-dasharray:2 3; pointer-events:none; }
 .prosody-handle { cursor:move; outline:none; }
 .prosody-handle.end { cursor:ns-resize; }
 .prosody-hit { fill:transparent; }
-.prosody-point { fill:var(--prosody-accent); stroke:#fff; stroke-width:2; }
-.prosody-handle.selected .prosody-point,.prosody-handle:focus .prosody-point { fill:#fff; stroke:var(--prosody-accent); stroke-width:3; }
+.prosody-point { fill:var(--prosody-accent); stroke:var(--rl-text, #fff); stroke-width:2; }
+.prosody-handle.selected .prosody-point,.prosody-handle:focus .prosody-point { fill:var(--rl-text, #fff); stroke:var(--prosody-accent); stroke-width:3; }
 .prosody-handle:focus-visible .prosody-hit { stroke:var(--prosody-accent); stroke-opacity:.6; stroke-width:1.5; }
 .prosody-handle.removing { opacity:.4; }
-.prosody-playhead { stroke:#edc28e; stroke-width:2; pointer-events:none; }
-.prosody-label { fill:#8e899c; font-size:10px; pointer-events:none; paint-order:stroke; stroke:#1e1c26; stroke-width:3px; stroke-linejoin:round; }
-.prosody-zero-label { fill:#b9b3c7; }
-.prosody-char { fill:#ddd7ea; pointer-events:none; }
+.prosody-playhead { stroke:var(--rl-warn, #edc28e); stroke-width:2; pointer-events:none; }
+.prosody-label { fill:var(--rl-text-3, #8e899c); font-size:10px; pointer-events:none; paint-order:stroke; stroke:var(--rl-surface, #1e1c26); stroke-width:3px; stroke-linejoin:round; }
+.prosody-zero-label { fill:var(--rl-text-2, #b9b3c7); }
+.prosody-char { fill:var(--rl-text, #ddd7ea); pointer-events:none; }
 .prosody-char.active { fill:var(--prosody-accent); font-weight:700; }
 .prosody-tip { pointer-events:none; }
-.prosody-tip rect { fill:#0f0e15; stroke:var(--prosody-accent); stroke-opacity:.6; }
-.prosody-tip text { fill:#f3efff; font-size:11px; font-variant-numeric:tabular-nums; }
-.prosody-curve-readout { font-size:12px; color:#d9d0f5; font-variant-numeric:tabular-nums; min-height:1.5em; }
+.prosody-tip rect { fill:var(--rl-sunken, #0f0e15); stroke:var(--prosody-accent); stroke-opacity:.6; }
+.prosody-tip text { fill:var(--rl-text, #f3efff); font-size:11px; font-variant-numeric:tabular-nums; }
+.prosody-curve-readout { font-size:12px; color:var(--rl-text, #d9d0f5); font-variant-numeric:tabular-nums; min-height:1.5em; }
 .prosody-curve-help { display:grid; gap:2px; font-size:11px; line-height:1.6; }
-.prosody-curve-meaning { font-size:12px; color:#cfc8dc; }
+.prosody-curve-meaning { font-size:12px; color:var(--rl-text-2, #cfc8dc); }
 .prosody-prompt { font-size:12px; line-height:1.65; overflow-wrap:anywhere; color:#bbb6c9; padding:10px 0; }
 #prosodyStatus { font-size:13px; color:#d9d0f5; }
 
