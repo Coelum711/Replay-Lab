@@ -112,6 +112,7 @@ import {
   bakeCustomObjectInteractionTake,
   buildAudioSchedule,
   characterPoses, characterOutfits,
+  removeStageActorForward,
 } from '../dist/index.js';
 
 const $ = selector => document.querySelector(selector);
@@ -873,7 +874,7 @@ function renderStageControls(line){
   $('#speakerFocusEdit').value=project.settings.dimOthers===false?'none':(project.settings.speakerFocus||'subtle');if($('#speakerHopEdit'))$('#speakerHopEdit').checked=project.settings.speakerHop!==false;
   $('#stageModeEdit').value=line.stageMode||'auto';
   const custom=line.stageIds||[];
-  checkboxList('customStage',custom,(id,checked)=>{line.stageIds??=[];if(checked&&!line.stageIds.includes(id))line.stageIds.push(id);if(!checked)line.stageIds=line.stageIds.filter(x=>x!==id);scheduleSave();renderAll()});
+  checkboxList('customStage',custom,(id,checked)=>{line.stageIds??=[];if(checked&&!line.stageIds.includes(id))line.stageIds.push(id);if(!checked){line.stageIds=line.stageIds.filter(x=>x!==id);if(line.stageMode==='custom'){const at=project.lines.indexOf(line);if(at>=0)removeStageActorForward(project.lines,at,id)}}scheduleSave();renderAll()});
   const roster=(line.stageMode==='custom'?line.stageIds:currentPerf()?.stage.map(a=>a.characterId))||[];
   const posHost=$('#stagePositions');posHost.innerHTML='';
   for(const id of roster){const row=document.createElement('div');row.className='position-row';const current=line.stagePositions?.[id]||project.characters.find(c=>c.id===id)?.defaultPosition||'auto';row.innerHTML=`<span>${escapeHtml(charName(id))}</span><select>${['auto','left','center','right'].map(v=>`<option value="${v}" ${v===current?'selected':''}>${positionLabel(v)}</option>`).join('')}</select>`;row.querySelector('select').onchange=e=>{line.stagePositions??={};if(e.target.value==='auto')delete line.stagePositions[id];else line.stagePositions[id]=e.target.value;scheduleSave();renderAll()};posHost.append(row)}
