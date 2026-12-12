@@ -54,6 +54,15 @@ export const HELP = {
       'RPG Maker：在剧本里选中句子，点「导出选中句给 RPG Maker」，选 audio/se，文件名就是台词 ID。'
     ]
   },
+  'rpgmaker-import': {
+    title: '导入 RPG Maker 工程',
+    steps: [
+      '选 RPG Maker 的工程文件夹（里面有 data 文件夹的那个），MZ 和 MV 都可以。',
+      '地图、公共事件、敌群里的每个「显示文字」变成一句台词，按地图和事件分场景。',
+      '说话人用名字栏（MZ）或开头一行的【名字】；都没有就按脸图区分，之后可以改名。',
+      '在 RPG Maker 里改了台词就再导入一次；勾着「保留角色素材…」时会沿用原来的配音。'
+    ]
+  },
   'voice-review': {
     title: '审听台',
     steps: [

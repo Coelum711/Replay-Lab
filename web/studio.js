@@ -110,6 +110,7 @@ import {
   ensureCueIds, lineHasCueSlot, writeCueIdsIntoStoryScript,
   normalizeVoicePackFolder, normalizeCueIdPrefix, projectCueIdPrefix, renameCueIdPrefix, cueIdNumber, formatCueId, VOICE_STATUS_LABELS,
   planVoiceImport, bindImportedVoice, isImportableVoiceFile,
+  parseRpgMakerProject, isRpgMakerDataFile,
   appendWheelHistoryToProject,
   VNReplayRuntime,
   parseDirectorCommand,
@@ -1354,6 +1355,19 @@ async function writeCueIdsBackToScript(source){
 $('#importWheelHistory').onclick=()=>$('#wheelHistoryFile').click();$('#wheelHistoryFile').onchange=async event=>{const file=event.target.files?.[0];if(!file||!project)return;try{const summary=appendWheelHistoryToProject(project,await file.text());if(summary.imported){const first=project.lines.findIndex(line=>line.id===summary.lines[0]);if(first>=0)selectedIndex=first;scheduleSave('导入转盘历史','wheel-history-import');await saveIfConnected();renderAll();$('#importStatus').textContent=`转盘历史：导入 ${summary.imported} 条演出 · 跳过 ${summary.skipped} 条非转盘记录`;$('#importDetails').open=false}else $('#importStatus').textContent='档案里没有可转换的转盘历史。'}catch(error){$('#importStatus').textContent=`转盘历史导入失败：${error.message||error}`}finally{event.target.value=''}};
 $('#showSample').onclick=()=>{$('#logInput').value='Arthur: 我要调查这扇门。\nKP: 投一个侦查。\nArthur: 1d100 = 32 / 65，成功。\nMatthew: 我看看地上有没有脚印。';$('#logInput').focus()};
 $('#pickLogFiles').onclick=()=>$('#logFiles').click();$('#logFiles').onchange=async event=>{const files=[...event.target.files];if(!files.length)return;if(!confirmScriptReimport('导入这些 Log')){event.target.value='';return}const result=await importVirtualFolder(files.map(virtualFile),registry);if(preservingSetupOnReimport()){applyScriptReimport(result.project,`重新导入 ${files.length} 个 Log · 保留角色设置`);event.target.value='';return}runtimeFiles.clear();await setProject(result.project,`导入 ${files.length} 个文件 · 忽略 ${result.ignored.length}`);$('#importDetails').open=false;event.target.value=''};
+/** 导入 RPG Maker 工程: every 显示文字 in data/ (maps, common events, troops) becomes a line. */
+$('#pickRpgMaker').onclick=()=>$('#rpgMakerFolder').click();
+$('#rpgMakerFolder').onchange=async event=>{
+  const picked=[...event.target.files];event.target.value='';if(!picked.length)return;
+  const pathOf=file=>file.webkitRelativePath||file.name,inData=picked.filter(file=>/(^|\/)data\/[^/]+$/i.test(pathOf(file)));
+  const wanted=(inData.length?inData:picked).filter(file=>isRpgMakerDataFile(pathOf(file)));
+  if(!wanted.some(file=>/(^|\/)(MapInfos|CommonEvents)\.json$/i.test(pathOf(file)))){$('#importStatus').textContent='没找到 RPG Maker 的 data 文件夹：请选 RPG Maker 的工程文件夹（里面有 data 文件夹的那个）。';return}
+  if(!confirmScriptReimport('导入这个 RPG Maker 工程的对话'))return;
+  const imported=parseRpgMakerProject(await Promise.all(wanted.map(async file=>({path:pathOf(file),text:await file.text()}))),project?.title||'RPG Maker');
+  if(!imported.lines.length){$('#importStatus').textContent='这个 RPG Maker 工程里没有「显示文字」。';return}
+  if(preservingSetupOnReimport())applyScriptReimport(imported,'重新导入 RPG Maker 工程 · 保留角色设置');
+  else{runtimeFiles.clear();invalidateMediaCaches();await setProject(imported,`RPG Maker 工程：${imported.lines.length} 句`);$('#importDetails').open=false}
+};
 $('#pickFolder').onclick=()=>$('#folderFiles').click();$('#folderFiles').onchange=async event=>{
   const files=[...event.target.files];if(!files.length)return;if(!confirmReplaceCurrent('导入这个制作文件夹')){event.target.value='';return}runtimeFiles.clear();const result=await importVirtualFolder(files.map(virtualFile),registry);
   for(const asset of result.project.assets){const file=files.find(f=>(f.webkitRelativePath||f.name)===asset.sourcePath);if(file)runtimeFiles.set(asset.id,file)}
