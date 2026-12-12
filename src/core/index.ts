@@ -11,6 +11,7 @@ export * from './scene-graph.js';
 
 export * from './projection.js';
 export * from './text-tags.js';
+export * from './voice-trim.js';
 export * from './acting.js';
 export * from './body.js';
 export * from './body-import.js';
@@ -19,4 +20,3 @@ export * from './dialogue-skin.js';
 export * from './move-curves.js';
 export * from './stage-slots.js';
 export * from './layers.js';
-export * from './voice-trim.js';
