@@ -1,0 +1,146 @@
+/**
+ * 写回 RPG Maker (desktop app): the author picks the RPG Maker project once; Replay Lab reads its
+ * data/, finds each line's 显示文字 (src/editor/rpgmaker-sync.ts) and shows what would change.
+ * Only after the author confirms are the voices written to audio/voice/<台词 ID>.ogg (in place, like
+ * any voice pack) and a comment `<voice:ID>` / `<line:ID>` put above each 显示文字 found; the main
+ * process backs up every data file it changes and refuses to write one RPG Maker saved meanwhile.
+ */
+import { applyRpgMakerMarkers, cueIdKey, desktopResult, planRpgMakerSync, rpgMakerMarkerEdits, scanRpgMakerProject, voicePackEntries } from '../dist/index.js';
+import { closeVoiceFolder, describeVoiceTally } from './voice-folder.js';
+import { RPGMAKER_VOICE_FOLDER, exportVoicePack } from './voice-pack-export.js';
+
+const call = (desktop, request) => desktopResult(desktop.rpgMaker(request));
+
+export const RPGMAKER_SYNC_LABELS = { id: '按 ID', text: '按文字', context: '按前后句', taken: '已标着别的 ID', ambiguous: '分不清', missing: '没找到' };
+
+/** IDs (cueIdKey) of the found lines that will have a voice in audio/voice/ once exported. */
+function expectedVoices(project, plan, skipStatuses) {
+  const found = new Set(plan.rows.filter(row => row.block).map(row => row.lineId));
+  const entries = voicePackEntries(project, { format: 'ogg', folder: RPGMAKER_VOICE_FOLDER }, project.lines.filter(line => found.has(line.id)));
+  return new Set(entries.filter(entry => entry.file && !skipStatuses.includes(entry.status)).map(entry => cueIdKey(entry.id)));
+}
+
+/**
+ * Picks the RPG Maker project and plans the write-back; nothing is written. Null when the author
+ * cancels. The result goes to writeRpgMakerSync, or to closeRpgMakerSync to drop it.
+ */
+export async function prepareRpgMakerSync({ project, lines, skipStatuses = [], workspaceId = null, desktop = globalThis.replayDesktop }) {
+  if (!desktop?.rpgMaker) throw new Error('写回 RPG Maker 工程要在 Replay Lab 桌面版里用');
+  const opened = await call(desktop, { action: 'choose', workspaceId });
+  if (!opened) return null;
+  try {
+    const files = await call(desktop, { action: 'read', token: opened.token });
+    const data = files.map(file => ({ path: `data/${file.name}`, text: file.text }));
+    const plan = planRpgMakerSync(project, scanRpgMakerProject(data), lines);
+    return { opened, files, data, plan, project, skipStatuses, voiced: expectedVoices(project, plan, skipStatuses) };
+  } catch (error) {
+    await closeRpgMakerSync({ opened }, desktop);
+    throw error;
+  }
+}
+
+export async function closeRpgMakerSync(pending, desktop = globalThis.replayDesktop) {
+  const opened = pending?.opened;
+  if (!opened || !desktop?.rpgMaker) return;
+  await call(desktop, { action: 'close', token: opened.token }).catch(() => {});
+  if (opened.voice) await closeVoiceFolder(opened.voice, desktop);
+}
+
+const count = (rows, status) => rows.filter(row => row.status === status).length;
+const who = row => `${row.character}：${row.text.replace(/\s+/g, ' ')}`;
+
+/** The preview: a few short paragraphs and one row per line that changes or needs a look. */
+export function describeRpgMakerPlan(pending, { replaceTaken = false } = {}) {
+  const { plan } = pending, rows = plan.rows;
+  const edits = rpgMakerMarkerEdits(plan, pending.voiced, { replaceTaken });
+  const found = rows.filter(row => row.block && (row.status !== 'taken' || replaceTaken)).length;
+  const taken = count(rows, 'taken'), ambiguous = count(rows, 'ambiguous'), missing = count(rows, 'missing');
+  const inserted = edits.filter(edit => edit.change === 'insert').length, updated = edits.length - inserted;
+  const voiced = rows.filter(row => row.block && (row.status !== 'taken' || replaceTaken) && pending.voiced.has(cueIdKey(row.id))).length;
+  const how = ['id', 'text', 'context'].map(status => count(rows, status) && `${RPGMAKER_SYNC_LABELS[status]} ${count(rows, status)}`).filter(Boolean);
+  const title = plan.title ? `《${plan.title}》` : '这个 RPG Maker 工程';
+  const paragraphs = [];
+  const change = [inserted && `加标记 ${inserted} 句`, updated && `改标记 ${updated} 句`].filter(Boolean).join('、');
+  const ready = found - edits.length;
+  paragraphs.push(found
+    ? `在${title}里找到 ${found} / ${rows.length} 句（${how.join('，')}${replaceTaken && taken ? `，换掉别的 ID ${taken}` : ''}）。${change ? `写回会${change}${ready ? `，其余 ${ready} 句已经标好` : ''}` : '标记都已经是最新的'}。${voiced ? `有配音的 ${voiced} 句标 <voice:ID>，配音写到 ${RPGMAKER_VOICE_FOLDER}/。` : '这些句子还没有配音，只标 <line:ID>。'}`
+    : `在${title}里一句都没找到。`);
+  const skipped = [taken && !replaceTaken && `已经标着别的 ID ${taken} 句`, ambiguous && `一样的文字有好几处、分不清 ${ambiguous} 句`, missing && `RPG Maker 里没找到 ${missing} 句`].filter(Boolean);
+  if (skipped.length) paragraphs.push(`不会写：${skipped.join('，')}。${ambiguous || missing ? '在 RPG Maker 里改过台词的话，先重新导入一次 RPG Maker 工程，再写回。' : ''}`);
+  const differs = rows.filter(row => row.textDiffers).length;
+  if (differs) paragraphs.push(`有 ${differs} 句按 ID 找到了，但 RPG Maker 里的文字和这里不一样；重新导入一次就能看到哪些配音要重录。`);
+  if (plan.scope.tagged) paragraphs.push(`只看了标了 <ReplayLab> 的地方：${[...plan.scope.maps, ...plan.scope.commonEvents, ...plan.scope.troops].join('、') || '（没有）'}。`);
+  const others = [plan.unmatched && `还有 ${plan.unmatched} 句「显示文字」不在这个工程里`, plan.stale.length && `${plan.stale.length} 个标记不是这个工程的`].filter(Boolean);
+  if (others.length) paragraphs.push(`RPG Maker 里${others.join('，')}，都不动。`);
+  paragraphs.push('写回前先在 RPG Maker 里保存并关闭这个工程，写完再打开：开着工程时 RPG Maker 一保存，就会把标记盖掉。要改的 data 文件会先备份。');
+
+  const byBlock = new Map(edits.map(edit => [edit.block, edit]));
+  const order = { taken: 0, ambiguous: 1, missing: 2 };
+  const items = rows
+    .map(row => {
+      const edit = row.block ? byBlock.get(row.block) : null;
+      const where = row.block ? ` → ${row.block.scene}` : '';
+      if (row.status === 'taken' && !replaceTaken) return { rank: 0, row, text: `${RPGMAKER_SYNC_LABELS.taken} ${row.markedAs}  ${row.id} ${who(row)}${where}` };
+      if (row.status === 'ambiguous') return { rank: 1, row, text: `${RPGMAKER_SYNC_LABELS.ambiguous}（${row.candidates} 处）  ${row.id} ${who(row)}` };
+      if (row.status === 'missing') return { rank: 2, row, text: `${RPGMAKER_SYNC_LABELS.missing}  ${row.id} ${who(row)}` };
+      if (!edit) return row.textDiffers ? { rank: 3, row, text: `文字不一样  ${row.id} ${who(row)}${where}` } : null;
+      const before = row.block.marker ? `（原来 <${row.block.marker.kind}:${row.block.marker.id}>）` : '';
+      return { rank: 4, row, text: `${edit.change === 'insert' ? '加' : '改成'} ${edit.marker}${before}${row.textDiffers ? ' · 文字不一样' : ''}  ${who(row)}${where}` };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.rank - b.rank || (order[a.row.status] ?? 9) - (order[b.row.status] ?? 9) || a.row.row - b.row.row)
+    .map(item => item.text);
+  return { paragraphs, items, found, taken, edits: edits.length };
+}
+
+/**
+ * Writes what the preview showed: first the voices of the found lines into audio/voice/, then the
+ * markers, `<voice:ID>` only for lines whose file is now in the game. Returns `{ cancelled }` (the
+ * folder holds another project's voice pack and the author said no) or a summary.
+ */
+export async function writeRpgMakerSync({ pending, resolveAsset, replaceTaken = false, onProgress, confirmOverwrite, desktop = globalThis.replayDesktop }) {
+  const { opened, project, plan } = pending;
+  try {
+    const found = new Set(plan.rows.filter(row => row.block && (row.status !== 'taken' || replaceTaken)).map(row => row.lineId));
+    const lines = project.lines.filter(line => found.has(line.id));
+    let voices = null;
+    if (lines.length) {
+      voices = await exportVoicePack({ project, lines, resolveAsset, engine: 'rpgmaker', format: 'ogg', skipStatuses: pending.skipStatuses, target: opened.voice, onProgress, confirmOverwrite });
+      if (voices.cancelled) return { cancelled: true, clash: voices.clash };
+    }
+    const voiced = new Set((voices?.entries ?? []).filter(entry => entry.file).map(entry => cueIdKey(entry.id)));
+    const edits = rpgMakerMarkerEdits(plan, voiced, { replaceTaken });
+    const changes = applyRpgMakerMarkers(pending.data, edits);
+    let written = { written: [], backup: null, backupIn: null };
+    if (changes.length) {
+      onProgress?.('正在写回 RPG Maker 的 data…');
+      const hashes = new Map(pending.files.map(file => [`data/${file.name}`, file.hash]));
+      written = await call(desktop, { action: 'write', token: opened.token, files: changes.map(change => ({ name: change.path.split('/').pop(), text: change.text, expected: hashes.get(change.path) })) });
+    }
+    return {
+      directory: opened.path,
+      voices,
+      inserted: changes.reduce((sum, change) => sum + change.inserted, 0),
+      updated: changes.reduce((sum, change) => sum + change.updated, 0),
+      voicedMarkers: edits.filter(edit => edit.marker.startsWith('<voice:')).length,
+      files: written.written.map(file => file.name),
+      backup: written.backup,
+      backupIn: written.backupIn
+    };
+  } finally {
+    await closeRpgMakerSync(pending, desktop);
+  }
+}
+
+/** `已写回 …：加标记 4 句……` */
+export function describeRpgMakerResult(result) {
+  const where = result.backupIn === 'project' ? `工程文件夹的 ${result.backup}` : ` RPG Maker 工程的 ${result.backup}`;
+  const data = result.files.length
+    ? `加标记 ${result.inserted} 句、改标记 ${result.updated} 句（改了 ${result.files.length > 3 ? `${result.files.slice(0, 3).join('、')} 等 ${result.files.length} 个文件` : result.files.join('、')}，旧文件备份在${where}）`
+    : '标记都已经是最新的，data 没改';
+  const pack = result.voices;
+  const voices = !pack ? ''
+    : pack.tally.written.length || pack.skipped.length ? `配音（${RPGMAKER_VOICE_FOLDER}/）：${describeVoiceTally(pack.tally)}${pack.skipped.length ? `；没导出：${pack.skipped.join('、')}` : ''}。`
+    : `还没有配音；voice-manifest.csv / .json 列了这 ${pack.entries.length} 句和它们的台词 ID，可以拿去录音。`;
+  return `已写回 ${result.directory}：${data}。${voices}游戏里要装 Replay Lab 的 RPG Maker 插件才会播放。`;
+}

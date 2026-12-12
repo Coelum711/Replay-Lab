@@ -3,6 +3,7 @@ import { createSoundPicker } from './sound-picker.js';
 import { renderAnimationWorkbench } from './animation-workbench.js';
 import { exportLinesForRpgMaker } from './rpgmaker-export.js';
 import { exportVoicePack, voiceFileVersion } from './voice-pack-export.js';
+import { closeRpgMakerSync, describeRpgMakerPlan, describeRpgMakerResult, prepareRpgMakerSync, writeRpgMakerSync } from './rpgmaker-sync.js';
 import { describeVoiceTally } from './voice-folder.js';
 import { installHelpTips } from './help-tips.js';
 import { loadProjectPlugins, forgetPluginApprovals, STARTER_PLUGIN } from './plugin-loader.js';
@@ -199,6 +200,8 @@ const VIRTUAL_THRESHOLD = 300;
 const TANSTACK_VIRTUAL_MODULE = 'https://cdn.jsdelivr.net/npm/@tanstack/virtual-core@3.17.9/+esm';
 const MEDIABUNNY_BROWSER_MODULE = new URL('./vendor/mediabunny/mediabunny.min.js', import.meta.url).href;
 const UI_PREFS_KEY='replaylab-studio-ui-v2';
+/** 配音包「给哪个引擎」: '' is 通用. */
+const VOICE_PACK_ENGINES=['renpy','tyrano','rpgmaker'];
 let uiPrefs={advanced:false,activeView:'script',layout:'edit',leftWidth:310,rightWidth:390,characterUsedOnly:false,workbenchTab:'performance',workbenchSize:'standard',contextTab:'properties',disclosures:{}};
 try{uiPrefs={...uiPrefs,...JSON.parse(localStorage.getItem(UI_PREFS_KEY)||'{}'),disclosures:{...(JSON.parse(localStorage.getItem(UI_PREFS_KEY)||'{}').disclosures||{})}}}catch{}
 if(['script','characters','assets','mediaDefs'].includes(uiPrefs.activeView))activeView=uiPrefs.activeView;
@@ -1462,27 +1465,63 @@ let voicePackInputsFor=null;
 function syncVoicePackInputs(force=false){
   if(!project||(!force&&voicePackInputsFor===project))return;voicePackInputsFor=project;
   const saved=project.settings.voicePack||{};
-  $('#voicePackEngine').value=['renpy','tyrano'].includes(saved.engine)?saved.engine:'';$('#voicePackFormat').value=saved.format==='wav'?'wav':'ogg';$('#voicePackFolder').value=saved.folder??'voice';$('#cueIdPrefix').value=projectCueIdPrefix(project);syncVoicePackEngine();
+  $('#voicePackEngine').value=VOICE_PACK_ENGINES.includes(saved.engine)?saved.engine:'';$('#voicePackFormat').value=saved.format==='wav'?'wav':'ogg';$('#voicePackFolder').value=saved.folder??'voice';$('#cueIdPrefix').value=projectCueIdPrefix(project);syncVoicePackEngine();
 }
-/** Ren'Py decides the folder itself (game/voice), so the sub-folder box is not used then. */
-function syncVoicePackEngine(){const engine=$('#voicePackEngine').value;$('#voicePackFolder').disabled=engine==='renpy';$('#voicePackFolder').title=engine==='renpy'?"Ren'Py：固定写到 game/voice/，文件名是 Ren'Py 的 identifier":engine==='tyrano'?'放在 data/sound/ 里的子文件夹；导出的 TyranoScript 用同一个路径播放':''}
+/** Ren'Py and RPG Maker decide the folder themselves (game/voice, audio/voice), so the sub-folder box is not used then; RPG Maker plays only Ogg. */
+function syncVoicePackEngine(){const engine=$('#voicePackEngine').value,format=$('#voicePackFormat');$('#voicePackFolder').disabled=engine==='renpy'||engine==='rpgmaker';$('#voicePackFolder').title=engine==='renpy'?"Ren'Py：固定写到 game/voice/，文件名是 Ren'Py 的 identifier":engine==='tyrano'?'放在 data/sound/ 里的子文件夹；导出的 TyranoScript 用同一个路径播放':engine==='rpgmaker'?'RPG Maker：固定写到 audio/voice/，文件名是台词 ID':'';
+  if(engine==='rpgmaker'){if(!format.disabled)format.dataset.chosen=format.value;format.value='ogg';format.disabled=true;format.title='RPG Maker 只能播放 .ogg'}else if(format.disabled){format.disabled=false;format.title='';if(format.dataset.chosen)format.value=format.dataset.chosen}
+  $('#exportVoicePack').textContent=engine==='rpgmaker'?'写回 RPG Maker 工程…':'导出配音包…'}
 $('#voicePackEngine').onchange=syncVoicePackEngine;
 $('#exportVoicePack').onclick=async()=>{
   if(!project)return;const status=$('#voicePackStatus'),say=text=>{status.textContent=text};
   let folder;try{folder=normalizeVoicePackFolder($('#voicePackFolder').value)}catch(error){say(error.message);return}
-  const format=$('#voicePackFormat').value==='wav'?'wav':'ogg',engine=['renpy','tyrano'].includes($('#voicePackEngine').value)?$('#voicePackEngine').value:'';
+  const engine=VOICE_PACK_ENGINES.includes($('#voicePackEngine').value)?$('#voicePackEngine').value:'',format=$('#voicePackFormat').value==='wav'&&engine!=='rpgmaker'?'wav':'ogg';
   if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
-  const saved=project.settings.voicePack||{};if(saved.format!==format||(saved.folder??'voice')!==folder||(saved.engine||'')!==engine){project.settings.voicePack={format,folder,...(engine?{engine}:{})};scheduleSave('配音包设置','voice-pack-settings')}
+  // RPG Maker forces Ogg without forgetting the format picked for the other engines.
+  const saved=project.settings.voicePack||{},keptFormat=engine==='rpgmaker'?(saved.format==='wav'?'wav':'ogg'):format;
+  if(saved.format!==keptFormat||(saved.folder??'voice')!==folder||(saved.engine||'')!==engine){project.settings.voicePack={format:keptFormat,folder,...(engine?{engine}:{})};scheduleSave('配音包设置','voice-pack-settings')}
   const ids=new Set(targetLineIds()),lines=$('#voicePackScope').value==='selected'?project.lines.filter(line=>ids.has(line.id)):undefined;
+  const skipStatuses=$('#voicePackSkipStale').checked?['text-changed','redo']:[];
   const button=$('#exportVoicePack');button.disabled=true;
+  if(engine==='rpgmaker'){
+    // 写回 RPG Maker: read the game first and show what would change; nothing is written until 写回.
+    try{await dropRpgMakerSync();say('正在读取 RPG Maker 工程…');const pending=await prepareRpgMakerSync({project,lines,skipStatuses,workspaceId:workspace?.id??null});if(!pending){say('已取消');return}rpgMakerPending=pending;$('#rpgMakerReplaceTaken').checked=false;say('');renderRpgMakerPreview()}
+    catch(error){say(`读取失败：${error?.message||error}`)}
+    finally{button.disabled=false}
+    return;
+  }
   try{
-    const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,engine,skipStatuses:$('#voicePackSkipStale').checked?['text-changed','redo']:[],workspaceId:workspace?.id??null,onProgress:say,
-      confirmOverwrite:clash=>confirm(`这个文件夹里已经有另一个工程${clash.otherProject?`《${clash.otherProject}》`:''}的配音包，其中 ${clash.files.length} 个文件和这次导出的同名（比如 ${clash.files[0]}）。\n继续会用这个工程的配音替换它们（旧文件会先备份）。\n不想替换的话：换一个子文件夹，或者把台词 ID 前缀改成别的（比如 E2）。\n要继续导出吗？`)});
+    const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,engine,skipStatuses,workspaceId:workspace?.id??null,onProgress:say,confirmOverwrite:confirmVoicePackClash});
     if(result.cancelled){say(result.clash?'已取消：那个文件夹里是另一个工程的配音包，什么都没改':'已取消');return}
     const counts=Object.entries(result.statuses).map(([key,count])=>`${VOICE_STATUS_LABELS[key]} ${count}`).join('、');
     const renpy=result.autoVoice?` Ren'Py 里加一行（比如放进 options.rpy）：${result.autoVoice}${result.withoutEngineId?`。注意：${result.withoutEngineId} 句的台词 ID 是 Replay Lab 自己编的（像 L0042），Ren'Py 不会自动播放它们；从 dialogue.tab 导入的句子才有 Ren'Py 的 identifier`:''}`:result.engine==='tyrano'?' 再用「其他导出格式 → TyranoScript」导出 .ks，配音句会用 [playse buf=1] 播放这些文件。':'';
     say(`${result.directory?`已导出到 ${result.directory}${result.folder?`（配音在 ${result.folder}/）`:''}：`:'已下载：'}${describeVoiceTally(result.tally)}。清单 voice-manifest.csv / .json 列了 ${result.entries.length} 句（${counts}）${result.skipped.length?`；没导出：${result.skipped.join('、')}`:''}。${renpy}`);
   }catch(error){say(`导出失败：${error?.message||error}`)}
+  finally{button.disabled=false}
+};
+function confirmVoicePackClash(clash){return confirm(`这个文件夹里已经有另一个工程${clash.otherProject?`《${clash.otherProject}》`:''}的配音包，其中 ${clash.files.length} 个文件和这次导出的同名（比如 ${clash.files[0]}）。\n继续会用这个工程的配音替换它们（旧文件会先备份）。\n不想替换的话：换一个子文件夹，或者把台词 ID 前缀改成别的（比如 E2）。\n要继续导出吗？`)}
+/** 写回 RPG Maker: the preview of what would change, then 写回 or 取消. */
+let rpgMakerPending=null;
+async function dropRpgMakerSync(){const pending=rpgMakerPending;rpgMakerPending=null;renderRpgMakerPreview();await closeRpgMakerSync(pending)}
+function renderRpgMakerPreview(){
+  const pending=rpgMakerPending,host=$('#rpgMakerSyncPreview');host.hidden=!pending;if(!pending)return;
+  const view=describeRpgMakerPlan(pending,{replaceTaken:$('#rpgMakerReplaceTaken').checked});
+  $('#rpgMakerSyncSummary').replaceChildren(...view.paragraphs.map(text=>{const item=document.createElement('div');item.textContent=text;return item}));
+  $('#rpgMakerReplaceTakenRow').hidden=!view.taken;
+  $('#rpgMakerSyncList').replaceChildren(...view.items.slice(0,500).map(text=>{const item=document.createElement('li');item.textContent=text;return item}));
+  $('#confirmRpgMakerSync').disabled=!view.found;
+}
+$('#rpgMakerReplaceTaken').onchange=renderRpgMakerPreview;
+$('#cancelRpgMakerSync').onclick=async()=>{await dropRpgMakerSync();$('#voicePackStatus').textContent='已取消写回，RPG Maker 工程没改'};
+$('#confirmRpgMakerSync').onclick=async()=>{
+  const pending=rpgMakerPending;if(!pending)return;const say=text=>{$('#voicePackStatus').textContent=text};
+  if(pending.project!==project){await dropRpgMakerSync();say('工程已经换了，请重新选择 RPG Maker 工程');return}
+  const replaceTaken=$('#rpgMakerReplaceTaken').checked;rpgMakerPending=null;renderRpgMakerPreview();
+  const button=$('#exportVoicePack');button.disabled=true;
+  try{
+    const result=await writeRpgMakerSync({pending,resolveAsset:id=>resolveAsset(id),replaceTaken,onProgress:say,confirmOverwrite:confirmVoicePackClash});
+    say(result.cancelled?'已取消：那个 RPG Maker 工程里是另一个工程的配音包，什么都没改':describeRpgMakerResult(result));
+  }catch(error){say(`写回失败：${error?.message||error}`)}
   finally{button.disabled=false}
 };
 /** 按 ID 导回配音: pick a folder, see what each recording would do, then bind. */

@@ -20,3 +20,4 @@ export * from './line-matching.js';
 export * from './voice-import.js';
 
 export * from './custom-object-takes.js';
+export * from './rpgmaker-sync.js';

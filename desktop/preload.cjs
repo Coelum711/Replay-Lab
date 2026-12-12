@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('replayDesktop',{
   saveDialog:request=>ipcRenderer.invoke('replay:save-dialog',request),
   exportToFolder:request=>ipcRenderer.invoke('replay:export-to-folder',request),
   voicePack:request=>ipcRenderer.invoke('replay:voice-pack',request),
+  rpgMaker:request=>ipcRenderer.invoke('replay:rpgmaker',request),
   plugins:request=>ipcRenderer.invoke('replay:plugins',request),
   stream:request=>ipcRenderer.invoke('replay:stream',request),
   localFetch:request=>ipcRenderer.invoke('replay:local-fetch',request),

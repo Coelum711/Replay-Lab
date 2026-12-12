@@ -40,12 +40,13 @@ export function voicePackTarget(relative){
   return parts.join('/');
 }
 
-function stamp(date=new Date()){
+/** Backup folder names: `2026-12-12_153000`. */
+export function stamp(date=new Date()){
   const two=n=>String(n).padStart(2,'0');
   return `${date.getFullYear()}-${two(date.getMonth()+1)}-${two(date.getDate())}_${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 }
 
-const safeName=value=>String(value||'').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'_').replace(/^\.+/,'').slice(0,40)||'folder';
+export const safeName=value=>String(value||'').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'_').replace(/^\.+/,'').slice(0,40)||'folder';
 
 export class VoicePackFolders{
   files=new WorkspaceFiles();sessions=new Map();

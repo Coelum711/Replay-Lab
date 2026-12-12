@@ -73,6 +73,9 @@ export function tyranoVoiceFolder(picked, folder) {
   return [base, folder].filter(Boolean).join('/');
 }
 
+/** RPG Maker: the voices sit next to the game's other sounds; the plugin plays audio/voice/<台词 ID>.ogg. */
+export const RPGMAKER_VOICE_FOLDER = 'audio/voice';
+
 /** The line Ren'Py needs to play a voice pack automatically. */
 export function renpyAutoVoiceLine(format) {
   return `define config.auto_voice = "voice/{id}.${format === 'wav' ? 'wav' : 'ogg'}"`;
@@ -82,15 +85,17 @@ export function renpyAutoVoiceLine(format) {
  * Exports into a folder the author picks (desktop app) or as downloads (browser).
  * `lines` limits the pack to a selection; `skipStatuses` leaves lines with those statuses out of the
  * audio (they stay in the manifest without a file). `workspaceId` is the open project folder, where
- * replaced files are backed up. `engine: 'renpy'` writes game/voice/<identifier>. When the folder
- * already holds another project's pack and files would be replaced, `confirmOverwrite(clash)` decides
- * (nothing is written if it says no). Returns `{ cancelled }` or a summary.
+ * replaced files are backed up. `engine: 'renpy'` writes game/voice/<identifier>; `engine: 'rpgmaker'`
+ * writes audio/voice/<台词 ID>.ogg (RPG Maker plays only Ogg). `target`: a folder already opened
+ * (the RPG Maker write-back picks the game once for data and voices); it is closed afterwards like
+ * one picked here. When the folder already holds another project's pack and files would be replaced,
+ * `confirmOverwrite(clash)` decides (nothing is written if it says no). Returns `{ cancelled }` or a summary.
  */
-export async function exportVoicePack({ project, lines, resolveAsset, format = 'ogg', folder = 'voice', engine = '', skipStatuses = [], title, workspaceId = null, onProgress, confirmOverwrite }) {
-  const renpy = engine === 'renpy', tyrano = engine === 'tyrano';
-  const target = await openVoiceFolder(title ?? (renpy ? "选择 Ren'Py 工程文件夹（里面有 game 文件夹的那个）" : tyrano ? '选择 TyranoScript 工程文件夹（里面有 data 文件夹的那个）' : '选择配音包要放进的文件夹'), { workspaceId });
+export async function exportVoicePack({ project, lines, resolveAsset, format = 'ogg', folder = 'voice', engine = '', skipStatuses = [], title, workspaceId = null, onProgress, confirmOverwrite, target: opened = null }) {
+  const renpy = engine === 'renpy', tyrano = engine === 'tyrano', rpgmaker = engine === 'rpgmaker';
+  const target = opened ?? await openVoiceFolder(title ?? (renpy ? "选择 Ren'Py 工程文件夹（里面有 game 文件夹的那个）" : tyrano ? '选择 TyranoScript 工程文件夹（里面有 data 文件夹的那个）' : '选择配音包要放进的文件夹'), { workspaceId });
   if (globalThis.replayDesktop?.voicePack && !target) return { cancelled: true };
-  const options = { format: format === 'wav' ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(renpy ? renpyVoiceFolder(target) : tyrano ? tyranoVoiceFolder(target, normalizeVoicePackFolder(folder)) : folder) };
+  const options = { format: format === 'wav' && !rpgmaker ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(renpy ? renpyVoiceFolder(target) : tyrano ? tyranoVoiceFolder(target, normalizeVoicePackFolder(folder)) : rpgmaker ? RPGMAKER_VOICE_FOLDER : folder) };
   const entries = voicePackEntries(project, options, lines);
   if (target && confirmOverwrite) {
     const clash = voicePackClash(project, entries, await readVoiceManifest(target));
