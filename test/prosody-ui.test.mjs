@@ -16,10 +16,13 @@ test('curve editor keeps generation and adoption explicit; late results cannot l
    generate:async()=>{calls++;return new Promise(r=>{resolveGeneration=r;});},adopt:async()=>{adoptions++;},download:async()=>{}};
  const editor=createProsodyEditor(api);editor.refresh();const $=id=>w.document.getElementById(id),click=id=>$(id).click();
  const tick=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));};
- assert.equal($('prosodyCurve').querySelectorAll('circle').length,9);assert.equal(a.speech.prosodyCurve,undefined);
- $('prosodyPosition').value='1';$('prosodyPosition').dispatchEvent(new w.Event('change'));
- $('prosodyAmount').value='2';$('prosodyAmount').dispatchEvent(new w.Event('input'));
- assert.equal(a.speech.prosodyCurve[1].semitones,2);assert.equal(calls,0);assert.match($('prosodyPrompt').textContent,/13%.*raise 2.0/);
+ const svg=$('prosodyCurve'),plot=svg.querySelector('.prosody-plot');
+ assert.equal(svg.querySelectorAll('.prosody-handle[role="slider"]').length,2);assert.equal(a.speech.prosodyCurve,undefined);
+ assert.equal([...svg.querySelectorAll('.prosody-char')].map(t=>t.textContent).join(''),'Hello');
+ // Clicking the grid at 12.5 %, +2 semitones adds a point there (the box is the plot rectangle; JSDOM has no layout, so client = SVG units).
+ const box=['x','y','width','height'].map(k=>Number(plot.getAttribute(k))),at={clientX:box[0]+box[2]*.125,clientY:box[1]+box[3]/2-2*box[3]/8,bubbles:true,pointerId:1,button:0};
+ plot.dispatchEvent(new w.PointerEvent('pointerdown',at));plot.dispatchEvent(new w.PointerEvent('pointerup',at));
+ assert.deepEqual(a.speech.prosodyCurve[1],{position:.125,semitones:2});assert.equal(calls,0);assert.match($('prosodyPrompt').textContent,/13%.*raise 2.0/);
  click('prosodyLoad');await tick();assert.equal($('prosodyTake').options.length,1);
  click('prosodyFineTune');await tick();assert.equal($('prosodyTake').options.length,2);assert.equal(adoptions,0);assert.equal(calls,0);
  click('prosodyAdopt');await tick();assert.equal(adoptions,1);
