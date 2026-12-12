@@ -50,6 +50,7 @@
     "exporters/index.js",
     "exporters/performance.js",
     "exporters/tyrano.js",
+    "exporters/voice-pack.js",
     "exporters/ymm.js",
     "importers/ccfolia.js",
     "importers/cue-markers.js",

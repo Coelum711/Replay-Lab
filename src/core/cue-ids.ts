@@ -31,6 +31,45 @@ export function cueIdNumber(id: string, prefix = CUE_ID_PREFIX): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/**
+ * Cleans up a prefix the author typed: ASCII, starting with a letter, at most 8 letters/digits.
+ * One that ends in a digit gets `_` so the number stays readable (`E1` → `E1_0042`). Null if unusable.
+ */
+export function normalizeCueIdPrefix(input: unknown): string | null {
+  const value = String(input ?? '').trim();
+  const match = /^([A-Za-z][A-Za-z0-9]{0,7})(_?)$/.exec(value);
+  if (!match) return null;
+  return /\d$/.test(match[1]!) ? `${match[1]}_` : match[1]! + match[2]!;
+}
+
+/** The prefix new IDs in this project get. */
+export function projectCueIdPrefix(project: Pick<ReplayProject, 'cueIdPrefix'>): string {
+  return normalizeCueIdPrefix(project.cueIdPrefix) ?? CUE_ID_PREFIX;
+}
+
+/**
+ * Switches every ID this project numbered itself (`L0042`) to another prefix (`E1_0042`), keeping
+ * the numbers. For putting several episodes into one game folder without clashing names; files
+ * already exported under the old names have to be exported again. Returns how many IDs changed.
+ */
+export function renameCueIdPrefix(project: ReplayProject, nextPrefix: string): number {
+  const next = normalizeCueIdPrefix(nextPrefix);
+  if (!next) throw new Error('台词 ID 前缀只能是英文字母开头、最多 8 个字母或数字，例如 L、E1、EP2。');
+  const previous = projectCueIdPrefix(project);
+  let changed = 0;
+  if (next !== previous) {
+    for (const line of project.lines) {
+      if (!isValidCueId(line.cueId)) continue;
+      const number = cueIdNumber(line.cueId, previous);
+      if (number === null) continue;
+      line.cueId = formatCueId(number, next);
+      changed += 1;
+    }
+  }
+  project.cueIdPrefix = next;
+  return changed;
+}
+
 /** IDs that differ only in case would be the same file on macOS and Windows. */
 export function cueIdKey(id: string): string {
   return id.toLowerCase();
@@ -46,10 +85,11 @@ export function lineHasCueSlot(line: Pick<ReplayLine, 'type'>): boolean {
  * the first one keeps it. Returns how many IDs were given out; running it again changes nothing.
  */
 export function ensureCueIds(project: ReplayProject): number {
+  const prefix = projectCueIdPrefix(project);
   let highest = 0;
   for (const line of project.lines) {
     if (!isValidCueId(line.cueId)) continue;
-    const number = cueIdNumber(line.cueId);
+    const number = cueIdNumber(line.cueId, prefix);
     if (number !== null && number > highest) highest = number;
   }
   const stored = Number(project.cueIdNext);
@@ -62,8 +102,8 @@ export function ensureCueIds(project: ReplayProject): number {
       seen.add(cueIdKey(line.cueId));
       continue;
     }
-    let id = formatCueId(next++);
-    while (seen.has(cueIdKey(id))) id = formatCueId(next++);
+    let id = formatCueId(next++, prefix);
+    while (seen.has(cueIdKey(id))) id = formatCueId(next++, prefix);
     line.cueId = id;
     seen.add(cueIdKey(id));
     assigned += 1;

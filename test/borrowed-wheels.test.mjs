@@ -94,15 +94,16 @@ test('animation workbench lists the commands before a line and edits them in pla
   assert.equal(host.querySelectorAll('[data-anim-command]').length, 2, 'selecting a command edits its whole block');
 });
 
-test('RPG Maker export writes Ogg Vorbis with readable file names', async () => {
+test('RPG Maker export writes Ogg Vorbis named by 台词 ID, the same take always to the same bytes', async () => {
   const { encodeOggVorbis, rpgMakerFileName } = await import('../web/rpgmaker-export.js');
-  assert.equal(rpgMakerFileName('伊万', 20, '唉～意大利不记得了吗？'), '伊万_第20行_唉意大利不记得了.ogg');
-  assert.equal(rpgMakerFileName('熊二郎', 3, '{抖}你是谁{/抖}？'), '熊二郎_第3行_你是谁.ogg', 'text tags never reach file names');
-  assert.equal(rpgMakerFileName('a/b', 1, ''), 'ab_第1行.ogg');
+  assert.equal(rpgMakerFileName('L0042'), 'L0042.ogg');
+  assert.throws(() => rpgMakerFileName('../L0042'), /台词 ID/);
+  assert.throws(() => rpgMakerFileName(undefined), /台词 ID/);
   const samples = new Float32Array(24000); for (let i = 0; i < samples.length; i++) samples[i] = 0.3 * Math.sin(2 * Math.PI * 220 * i / 24000);
   const ogg = await encodeOggVorbis([samples], 24000);
   assert.equal(String.fromCharCode(...ogg.slice(0, 4)), 'OggS');
   assert.ok(Buffer.from(ogg).includes(Buffer.from('vorbis')), 'Vorbis stream, the codec RPG Maker MZ decodes');
+  assert.deepEqual(await encodeOggVorbis([samples], 24000), ogg, 'no random stream serial, so a re-export can tell nothing changed');
 });
 
 test('every web module import uses a file type the desktop protocol serves as JavaScript', async () => {

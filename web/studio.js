@@ -2,6 +2,8 @@ import { StageDirectEditorController } from './stage-editor-controller.js';
 import { createSoundPicker } from './sound-picker.js';
 import { renderAnimationWorkbench } from './animation-workbench.js';
 import { exportLinesForRpgMaker } from './rpgmaker-export.js';
+import { exportVoicePack } from './voice-pack-export.js';
+import { describeVoiceTally } from './voice-folder.js';
 import { loadProjectPlugins, forgetPluginApprovals, STARTER_PLUGIN } from './plugin-loader.js';
 import { exportForEditors } from './edit-export.js';
 import { SceneViewportController } from './scene-viewport-controller.js';
@@ -105,6 +107,7 @@ import {
   parseStoryScriptWithCueIds,
   reimportScriptPreservingSetup,
   ensureCueIds, lineHasCueSlot, writeCueIdsIntoStoryScript,
+  normalizeVoicePackFolder, normalizeCueIdPrefix, projectCueIdPrefix, renameCueIdPrefix, cueIdNumber, formatCueId, VOICE_STATUS_LABELS,
   appendWheelHistoryToProject,
   VNReplayRuntime,
   parseDirectorCommand,
@@ -1261,7 +1264,7 @@ function setContentView(view,{persist=true,render=true}={}){
   syncCenterContext();
   if(render)renderCurrentView();
 }
-function renderAll(){if(!project)return;selectedIndex=Math.max(0,Math.min(selectedIndex,Math.max(0,project.lines.length-1)));refreshSearch();compile();updateToolbarOptions();renderCurrentView();renderInspector();stageDirectEditor?.render();cameraDirectEditor?.render();sceneViewport?.render();renderStageQuickControls();renderAnimationPane();renderPortraitPane();renderLayerPane();renderVoiceLineWorkbench();audioWorkbench?.render();updateSelectionUi();updateHistoryUi();void renderPreviewStatic();emitProjectState()}
+function renderAll(){if(!project)return;syncVoicePackInputs();selectedIndex=Math.max(0,Math.min(selectedIndex,Math.max(0,project.lines.length-1)));refreshSearch();compile();updateToolbarOptions();renderCurrentView();renderInspector();stageDirectEditor?.render();cameraDirectEditor?.render();sceneViewport?.render();renderStageQuickControls();renderAnimationPane();renderPortraitPane();renderLayerPane();renderVoiceLineWorkbench();audioWorkbench?.render();updateSelectionUi();updateHistoryUi();void renderPreviewStatic();emitProjectState()}
 
 function bindEdit(id,fn,event='change',fullRender=true){$('#'+id).addEventListener(event,()=>{const line=currentLine();if(!line)return;fn(line,$('#'+id).value);scheduleSave('编辑台词',`${line.id}:${id}`);if(fullRender)renderAll()})}
 bindEdit('speakerEdit',(l,v)=>l.speakerId=v);bindEdit('typeEdit',(l,v)=>{l.type=v;if(v==='command'){l.text=l.text.startsWith('/')?l.text:'/wait 0';l.mouth='off';syncCommandLine(l)}else l.command=null;if(v==='dice')l.diceRolls??=[];if(v==='hitpoint')ensureHitPoint(l);if(v==='wheel'){l.wheel??={title:'转盘',mode:'history',steps:[{title:'转盘',options:[{id:'a',label:'A',weight:1},{id:'b',label:'B',weight:1}],resultId:'a',resultLabel:'A'}],blockingAuto:false};l.mouth='off';l.duration??=2.8}if(v==='bubble'){ensureBubble(l);l.mouth='off'}});bindEdit('durationEdit',(l,v)=>l.duration=v===''?null:Number(v));bindEdit('textEdit',(l,v)=>{l.text=v;if(l.type==='command')syncCommandLine(l);if(l.type==='bubble')ensureBubble(l).mainText=v},'input',false);$('#textEdit').addEventListener('change',()=>renderAll());for(const button of document.querySelectorAll('[data-text-tag]'))button.addEventListener('click',()=>{const box=$('#textEdit'),tag=button.dataset.textTag,start=box.selectionStart??box.value.length,end=box.selectionEnd??start;const picked=box.value.slice(start,end)||'文字';box.value=`${box.value.slice(0,start)}{${tag}}${picked}{/${tag}}${box.value.slice(end)}`;box.focus();box.setSelectionRange(start+tag.length+2,start+tag.length+2+picked.length);box.dispatchEvent(new Event('input'));box.dispatchEvent(new Event('change'))});bindEdit('poseEdit',(l,v)=>{if(v==='__inherit__')delete l.pose;else l.pose=v});bindEdit('expressionEdit',(l,v)=>{if(v==='__inherit__'){l.expressionMode='inherit';return}l.expressionMode='set';l.expression=v});bindEdit('mouthEdit',(l,v)=>l.mouth=v);bindEdit('sfxEdit',(l,v)=>l.sfxAssetId=v||null);bindEdit('textEffectEdit',(l,v)=>l.textEffect=v);bindEdit('textEffectDurationEdit',(l,v)=>l.textEffectDuration=v===''?null:Number(v));
@@ -1411,11 +1414,44 @@ $('#createStarterPlugin').onclick=async()=>{if(!workspace){$('#pluginStatus').te
 /** Shared by the batch button and the single-line panel. */
 async function exportForRpgMaker(lines,status){
   if(!project||!lines.length)return;const say=text=>{if(status)status.textContent=text};
-  try{const result=await exportLinesForRpgMaker({project,lines,resolveAsset:id=>resolveAsset(id),onProgress:say});
+  if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
+  try{const result=await exportLinesForRpgMaker({project,lines,resolveAsset:id=>resolveAsset(id),onProgress:say,workspaceId:workspace?.id??null});
     if(result.cancelled){say('已取消');return}
-    say(result.written.length?`已导出 ${result.written.length} 个文件${result.directory?`到 ${result.directory}`:''}${result.skipped.length?`；跳过：${result.skipped.join('、')}`:''}`:`没有可导出的配音：${result.skipped.join('、')}`)}
+    say(result.written.length?`${result.directory?`已导出到 ${result.directory}：`:'已下载：'}${describeVoiceTally(result.tally)}（文件名是台词 ID，例如 ${result.written[0]}）${result.skipped.length?`；跳过：${result.skipped.join('、')}`:''}`:`没有可导出的配音：${result.skipped.join('、')}`)}
   catch(error){say(`导出失败：${error?.message||error}`)}
 }
+/** 配音包: keeps the format / folder / ID prefix inputs in step with the open project. */
+let voicePackInputsFor=null;
+function syncVoicePackInputs(force=false){
+  if(!project||(!force&&voicePackInputsFor===project))return;voicePackInputsFor=project;
+  const saved=project.settings.voicePack||{};
+  $('#voicePackFormat').value=saved.format==='wav'?'wav':'ogg';$('#voicePackFolder').value=saved.folder??'voice';$('#cueIdPrefix').value=projectCueIdPrefix(project);
+}
+$('#exportVoicePack').onclick=async()=>{
+  if(!project)return;const status=$('#voicePackStatus'),say=text=>{status.textContent=text};
+  let folder;try{folder=normalizeVoicePackFolder($('#voicePackFolder').value)}catch(error){say(error.message);return}
+  const format=$('#voicePackFormat').value==='wav'?'wav':'ogg';
+  if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
+  const saved=project.settings.voicePack||{};if(saved.format!==format||(saved.folder??'voice')!==folder){project.settings.voicePack={format,folder};scheduleSave('配音包设置','voice-pack-settings')}
+  const ids=new Set(targetLineIds()),lines=$('#voicePackScope').value==='selected'?project.lines.filter(line=>ids.has(line.id)):undefined;
+  const button=$('#exportVoicePack');button.disabled=true;
+  try{
+    const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,skipStatuses:$('#voicePackSkipStale').checked?['text-changed','redo']:[],workspaceId:workspace?.id??null,onProgress:say});
+    if(result.cancelled){say('已取消');return}
+    const counts=Object.entries(result.statuses).map(([key,count])=>`${VOICE_STATUS_LABELS[key]} ${count}`).join('、');
+    say(`${result.directory?`已导出到 ${result.directory}：`:'已下载：'}${describeVoiceTally(result.tally)}。清单 voice-manifest.csv / .json 列了 ${result.entries.length} 句（${counts}）${result.skipped.length?`；没导出：${result.skipped.join('、')}`:''}`);
+  }catch(error){say(`导出失败：${error?.message||error}`)}
+  finally{button.disabled=false}
+};
+$('#applyCueIdPrefix').onclick=()=>{
+  if(!project)return;const say=text=>{$('#voicePackStatus').textContent=text};
+  const next=normalizeCueIdPrefix($('#cueIdPrefix').value),current=projectCueIdPrefix(project);
+  if(!next){say('台词 ID 前缀只能是英文字母开头、最多 8 个字母或数字，例如 L、E1、EP2。');return}
+  if(next===current){$('#cueIdPrefix').value=current;say(`台词 ID 已经是 ${formatCueId(1,current)} 这样的写法`);return}
+  const count=project.lines.filter(line=>lineHasCueSlot(line)&&line.cueId&&cueIdNumber(line.cueId,current)!==null).length;
+  if(count&&!confirm(`把 ${count} 个台词 ID 从 ${formatCueId(1,current)} 这样改成 ${formatCueId(1,next)} 这样？\n编号不变，只换前缀。已经导出到游戏里的配音要重新导出（旧文件不会自动删掉），写回台本的 ID 也要重新写回。`))return;
+  renameCueIdPrefix(project,next);syncVoicePackInputs(true);scheduleSave('改台词 ID 前缀','cue-id-prefix');renderAll();say(`台词 ID 改成 ${formatCueId(1,next)} 这样的写法，共 ${count} 句`);
+};
 $('#exportRpgMaker').onclick=()=>{const ids=new Set(targetLineIds());void exportForRpgMaker(project.lines.filter(line=>ids.has(line.id)),$('#exportRpgMakerStatus'))};
 const soundPicker=createSoundPicker({getProject:()=>project,resolveAsset:id=>resolveAsset(id),
   applyLineSound(line,{assetId,gain,pan,offset}){line.sfxAssetId=assetId||null;const mix={...(line.audioMix||{})};if(assetId){if(gain!==undefined)mix.sfxGain=gain;if(pan!==undefined)mix.sfxPan=pan;if(offset)mix.sfxOffset=offset;else delete mix.sfxOffset}else{delete mix.sfxOffset}line.audioMix=mix;scheduleSave('修改音效',`${line.id}:sfx`);compile();renderAll()},
