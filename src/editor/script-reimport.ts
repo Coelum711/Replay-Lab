@@ -1,6 +1,7 @@
 import { createCharacter } from '../core/project.js';
 import { makeId } from '../core/id.js';
 import { resolveCharacterName } from '../core/character-name.js';
+import { cueIdKey, ensureCueIds, isValidCueId, lineHasCueSlot } from '../core/cue-ids.js';
 import type { ReplayLine, ReplayProject, ScenePatch } from '../core/types.js';
 
 export interface ScriptReimportReport {
@@ -11,6 +12,8 @@ export interface ScriptReimportReport {
   unusedRetainedCharacters: number;
   /** Unchanged source lines whose local performance authoring was carried over. */
   reusedLineAuthoring: number;
+  /** Script rows that found their line by its 台词 ID marker (counted in reusedLineAuthoring when kept). */
+  matchedByCueId: number;
   /** Manually-authored /director command rows reinserted around surviving source lines. */
   preservedCommands: number;
   ambiguousNames: string[];
@@ -83,6 +86,8 @@ function hasAuthoredScene(scene: ScenePatch | undefined): boolean {
 function preserveLineAuthoring(imported: ReplayLine, previous: ReplayLine): ReplayLine {
   const next = structuredClone(imported);
   next.id = previous.id;
+  // The line keeps its 台词 ID, so exported voice files and engine scripts still find it.
+  if (isValidCueId(previous.cueId)) next.cueId = previous.cueId;
 
   if (previous.textEffect && previous.textEffect !== 'all') next.textEffect = previous.textEffect;
   if (previous.textEffectDuration !== null && previous.textEffectDuration !== undefined) next.textEffectDuration = previous.textEffectDuration;
@@ -148,18 +153,44 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
     if (resolution.kind === 'ambiguous') ambiguousNames.push(importedCharacter.name);
   }
 
+  const remappedLines = imported.lines.map(line => remapLineCharacters(line, idMap));
+
+  // Rows that carry a 台词 ID (`#L0042` in the script) find their line by it first, however much
+  // the wording changed. Only IDs that came from the source count: an importer's own numbering
+  // would otherwise pair unrelated lines.
+  const claimed = new Set<ReplayLine>();
+  const cueMatches = new Map<number, ReplayLine>();
+  if (imported.cueIdsFromSource) {
+    const previousByCue = new Map<string, ReplayLine>();
+    for (const line of current.lines) {
+      if (!lineHasCueSlot(line) || !isValidCueId(line.cueId)) continue;
+      const key = cueIdKey(line.cueId);
+      if (!previousByCue.has(key)) previousByCue.set(key, line);
+    }
+    remappedLines.forEach((line, index) => {
+      if (!lineHasCueSlot(line) || !isValidCueId(line.cueId)) return;
+      const previous = previousByCue.get(cueIdKey(line.cueId));
+      if (!previous || claimed.has(previous)) return;
+      claimed.add(previous);
+      cueMatches.set(index, previous);
+    });
+  } else {
+    // Without source IDs, an imported line's cueId means nothing here; the project gives out its own.
+    for (const line of remappedLines) delete line.cueId;
+  }
+
   const previousBySource = new Map<string, ReplayLine[]>();
   for (const line of current.lines) {
-    if (line.type === 'command') continue;
+    if (line.type === 'command' || claimed.has(line)) continue;
     const key = lineSourceKey(line);
     const queue = previousBySource.get(key) ?? [];
     queue.push(line);
     previousBySource.set(key, queue);
   }
 
-  const remappedLines = imported.lines.map(line => remapLineCharacters(line, idMap));
   const importedCounts = new Map<string, number>();
-  for (const line of remappedLines) {
+  for (const [index, line] of remappedLines.entries()) {
+    if (cueMatches.has(index)) continue;
     const key = lineSourceKey(line);
     importedCounts.set(key, (importedCounts.get(key) ?? 0) + 1);
   }
@@ -170,7 +201,15 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
   }
 
   let reusedLineAuthoring = 0;
-  const authoredLines = remappedLines.map(remapped => {
+  const authoredLines = remappedLines.map((remapped, index) => {
+    const byCue = cueMatches.get(index);
+    if (byCue) {
+      // Same ID but another speaker or kind of line: the old voice, face and staging belong to
+      // someone else, so only the ID carries over.
+      if (byCue.speakerId !== remapped.speakerId || byCue.type !== remapped.type) return { ...remapped, cueId: byCue.cueId };
+      reusedLineAuthoring += 1;
+      return preserveLineAuthoring(remapped, byCue);
+    }
     const key = lineSourceKey(remapped);
     // When the count of identical duplicate lines changed, there is no stable way
     // to know which duplicate owned which expression/audio/staging. Prefer losing
@@ -219,6 +258,8 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
     next.lines.push(...suffix); preservedCommands += suffix.length;
   }
   next.lines.push(...tail); preservedCommands += tail.length;
+  delete next.cueIdsFromSource;
+  ensureCueIds(next);
 
   const importedTargetIds = new Set(idMap.values());
   const unusedRetainedCharacters = next.characters.filter(character => !importedTargetIds.has(character.id)).length;
@@ -231,6 +272,7 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
       retainedCharacters: Math.max(0, next.characters.length - createdCharacters),
       unusedRetainedCharacters,
       reusedLineAuthoring,
+      matchedByCueId: cueMatches.size,
       preservedCommands,
       ambiguousNames: [...new Set(ambiguousNames)]
     }

@@ -41,12 +41,14 @@ export interface SearchOptions {
   chapter?: boolean;
   scene?: boolean;
   type?: boolean;
+  /** 台词 ID such as L0042. */
+  cue?: boolean;
 }
 
 export interface SearchHit {
   index: number;
   lineId: string;
-  fields: Array<'speaker' | 'text' | 'chapter' | 'scene' | 'type'>;
+  fields: Array<'speaker' | 'text' | 'chapter' | 'scene' | 'type' | 'cue'>;
 }
 
 export function searchReplayLines(project: ReplayProject, query: string, options: SearchOptions = {}): SearchHit[] {
@@ -57,7 +59,8 @@ export function searchReplayLines(project: ReplayProject, query: string, options
     text: options.text ?? true,
     chapter: options.chapter ?? true,
     scene: options.scene ?? true,
-    type: options.type ?? true
+    type: options.type ?? true,
+    cue: options.cue ?? true
   };
   const names = new Map(project.characters.map(c => [c.id, c.name]));
   const outline = buildScriptOutline(project.lines);
@@ -70,6 +73,7 @@ export function searchReplayLines(project: ReplayProject, query: string, options
     if (enabled.chapter && test(outline[index]?.chapter)) fields.push('chapter');
     if (enabled.scene && test(outline[index]?.scene)) fields.push('scene');
     if (enabled.type && test(line.type)) fields.push('type');
+    if (enabled.cue && line.type !== 'command' && test(line.cueId)) fields.push('cue');
     if (fields.length) hits.push({ index, lineId: line.id, fields });
   });
   return hits;

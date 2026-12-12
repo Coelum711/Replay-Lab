@@ -940,6 +940,11 @@ export interface ScenePatch {
 
 export interface ReplayLine {
   id: string;
+  /**
+   * 台词 ID (e.g. `L0042`): the short address voice files and game engines use. Given once and
+   * never changed or reused, so it survives inserts, edits and re-imports. Commands have none.
+   */
+  cueId?: string;
   speakerId: string;
   sourceSpeaker?: string;
   type: LineType;
@@ -1045,6 +1050,13 @@ export interface ReplayProject {
   settings: ReplaySettings;
   /** Unified visual-scene foundation. Existing authoring fields remain the source of truth. */
   sceneGraph: SceneGraphSettings;
+  /** Number of the next 台词 ID to give out (`L0043` after `L0042`); deleted IDs are never reused. */
+  cueIdNext?: number;
+  /**
+   * Import-time only: the line cueIds came from the source itself (ID markers in a script, engine
+   * dialogue identifiers), so a re-import may match lines by them. normalizeReplayProject drops it.
+   */
+  cueIdsFromSource?: boolean;
 }
 
 export interface PerformanceState {

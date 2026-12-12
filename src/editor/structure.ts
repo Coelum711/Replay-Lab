@@ -302,6 +302,8 @@ function cloneReplayLine(line: ReplayLine): ReplayLine {
     ? structuredClone(line)
     : JSON.parse(JSON.stringify(line)) as ReplayLine;
   cloned.id = makeId('line');
+  // A copy is a new line: it gets its own 台词 ID on the next save instead of sharing the original's.
+  delete cloned.cueId;
   return cloned;
 }
 
