@@ -1780,10 +1780,14 @@ export class CanvasStageRenderer {
               // Cues and audio share a clock that starts when the voice actually starts.
               const pre = Math.max(0, Number(line.audioMix?.preRoll) || 0), post = Math.max(0, Number(line.audioMix?.postRoll) || 0), offset = Number(line.audioMix?.voiceOffset) || 0;
               const voiceStart = line.audioAssetId ? pre + offset : 0;
-              const mouthTime = localTime - voiceStart;
+              // Cues are timed against the whole file; a trimmed take starts part-way in and stops early.
+              const trim = line.audioAssetId ? line.voiceTrim : null;
+              const mouthTime = localTime - voiceStart + (trim?.start ?? 0);
+              const trimmedOut = trim?.end != null && mouthTime >= trim.end;
               const lead = (Number(this.performance.settings.mouthLeadMs) || 0) / 1000;
-              if (line.mouthCues.length) viseme = mouthTime + lead < 0 ? 'SILENCE' : visemeAt(line.mouthCues, mouthTime, this.performance.settings.mouthLeadMs);
-              else if (mouthTime >= 0) viseme = pseudoViseme(line.text, mouthTime, line.audioAssetId ? Math.max(0.05, line.duration - pre - post - Math.max(0, offset)) : line.duration);
+              if (trimmedOut) viseme = 'SILENCE';
+              else if (line.mouthCues.length) viseme = mouthTime + lead < 0 ? 'SILENCE' : visemeAt(line.mouthCues, mouthTime, this.performance.settings.mouthLeadMs);
+              else if (mouthTime - (trim?.start ?? 0) >= 0) viseme = pseudoViseme(line.text, mouthTime - (trim?.start ?? 0), line.audioAssetId ? Math.max(0.05, line.duration - pre - post - Math.max(0, offset)) : line.duration);
             }
           }
           const blinking = blinkAt(character, localTime, isCurrent && OPEN_VISEMES.has(viseme), this.faceTemplateFor(character)?.layers);

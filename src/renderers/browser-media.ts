@@ -12,6 +12,8 @@ export interface AudioScheduleEvent {
   lineId?: string;
   fadeIn?: number;
   fadeOut?: number;
+  /** Seconds into the asset where playback begins (voice trim). */
+  sourceOffset?: number;
   /** Generated in code (typing blips) rather than loaded from an asset. */
   synthetic?: boolean;
 }
@@ -85,6 +87,10 @@ export function buildAudioSchedule(performance: PerformanceDocument): AudioSched
   for (const line of performance.lines) {
     if (line.audioAssetId) {
       const start = Math.max(0, line.start + (Number(line.audioMix?.preRoll) || 0) + (Number(line.audioMix?.voiceOffset) || 0));
+      const trim = line.voiceTrim;
+      const trimEnd = trim && trim.length !== null && trim.end !== null ? start + trim.length : null;
+      const clipEnd = line.voiceClip ? line.end : null;
+      const end = trimEnd !== null && (clipEnd === null || trimEnd <= clipEnd) ? trimEnd : clipEnd;
       events.push({
         assetId: line.audioAssetId,
         start,
@@ -93,7 +99,8 @@ export function buildAudioSchedule(performance: PerformanceDocument): AudioSched
         loop: false,
         kind: 'voice',
         lineId: line.lineId,
-        ...(line.voiceClip ? { end: line.end, fadeOut: 0.04 } : {})
+        ...(end !== null ? { end, fadeOut: end === trimEnd ? trim!.fadeOut : 0.04 } : {}),
+        ...(trim && trim.start > 0 ? { sourceOffset: trim.start, fadeIn: trim.fadeIn } : {})
       });
     }
     events.push(...textBlipEvents(line, mix.sfxVolume));
@@ -373,7 +380,7 @@ export class BrowserReplayPlayer {
       const eventStart = Math.max(event.start, offset);
       const seek = Math.max(0, offset - event.start);
       const when = base + (eventStart - offset);
-      source.start(when, event.loop && buffer.duration ? seek % buffer.duration : seek);
+      source.start(when, event.loop && buffer.duration ? seek % buffer.duration : seek + (event.sourceOffset ?? 0));
       if (event.end !== undefined) { try { source.stop(base + Math.max(0, event.end - offset)); } catch {} }
       this.scheduled.push({ source });
     }
@@ -479,7 +486,7 @@ export class BrowserReplayPlayer {
     for (const event of events) {
       const buffer = buffers.get(event.assetId);
       if (!buffer || buffer.duration <= 0) continue;
-      const naturalEnd = event.loop ? (event.end ?? this.performance.duration) : Math.min(event.end ?? Infinity, event.start + buffer.duration);
+      const naturalEnd = event.loop ? (event.end ?? this.performance.duration) : Math.min(event.end ?? Infinity, event.start + buffer.duration - (event.sourceOffset ?? 0));
       const overlapStart = Math.max(renderStart, event.start);
       const overlapEnd = Math.min(chunkEnd, naturalEnd);
       if (overlapEnd <= overlapStart) continue;
@@ -492,7 +499,7 @@ export class BrowserReplayPlayer {
       source.connect(gain).connect(panner).connect(master);
       applyEnvelope(gain.gain, event, 0, renderStart, this.performance);
       const seek = Math.max(0, overlapStart - event.start);
-      const offset = event.loop ? seek % buffer.duration : seek;
+      const offset = event.loop ? seek % buffer.duration : seek + (event.sourceOffset ?? 0);
       source.start(overlapStart - renderStart, offset);
       source.stop(overlapEnd - renderStart);
     }
@@ -592,7 +599,7 @@ export class BrowserReplayPlayer {
             if (!buffer || buffer.duration <= 0) continue;
             const naturalEnd = event.loop
               ? (event.end ?? duration)
-              : Math.min(event.end ?? Infinity, event.start + buffer.duration);
+              : Math.min(event.end ?? Infinity, event.start + buffer.duration - (event.sourceOffset ?? 0));
             if (naturalEnd > chunkStart) activeAudio.push({ event, naturalEnd });
           }
           const chunkEvents = activeAudio.filter(item => item.naturalEnd > chunkStart).map(item => item.event);

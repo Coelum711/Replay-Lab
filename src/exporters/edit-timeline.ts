@@ -91,12 +91,13 @@ export function buildEditBundle(performance: PerformanceDocument, options: EditB
     const path = fileFor(event);
     if (!seen.has(path)) { seen.add(path); files.push({ path, kind: event.kind, assetId: event.assetId, ...(event.kind === 'voice' ? { lineIndex: lineIndex.get(event.lineId ?? '') } : {}) }); }
     const assetDuration = Number(asset.metadata?.duration) || 0;
-    const end = Math.min(performance.duration, event.end ?? (assetDuration ? event.start + assetDuration : performance.duration));
+    const sourceIn = Math.max(0, event.sourceOffset ?? 0);
+    const end = Math.min(performance.duration, event.end ?? (assetDuration ? event.start + assetDuration - sourceIn : performance.duration));
     if (end <= event.start) continue;
     const name = path.split('/').pop()!;
     if (event.loop && assetDuration > 0.05) {
       for (let at = event.start; at < end - 1e-6; at += assetDuration) tracks[event.kind].push({ path, start: at, end: Math.min(end, at + assetDuration), in: 0, name, volume: event.volume, assetDuration });
-    } else tracks[event.kind].push({ path, start: event.start, end, in: 0, name, volume: event.volume, assetDuration: assetDuration || end - event.start });
+    } else tracks[event.kind].push({ path, start: event.start, end, in: sourceIn, name, volume: event.volume, assetDuration: assetDuration || end - event.start });
   }
 
   // ---- FCP7 XML (xmeml v4)
