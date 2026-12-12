@@ -5,7 +5,7 @@
  * files in place by ID (see voice-folder.js); the manifests are rewritten each time.
  */
 import * as replayCore from '../dist/index.js';
-import { VOICE_MANIFEST_CSV, VOICE_MANIFEST_JSON, VOICE_STATUS_LABELS, normalizeVoicePackFolder, voicePackCsv, voicePackEntries, voicePackJson } from '../dist/index.js';
+import { VOICE_MANIFEST_CSV, VOICE_MANIFEST_JSON, VOICE_STATUS_LABELS, cueIdNumber, normalizeVoicePackFolder, projectCueIdPrefix, voicePackCsv, voicePackEntries, voicePackJson } from '../dist/index.js';
 import { decodeToPcm, encodeOggVorbis } from './rpgmaker-export.js';
 import { closeVoiceFolder, downloadVoiceFiles, emptyTally, openVoiceFolder, writeVoiceFile, writeVoiceManifest } from './voice-folder.js';
 
@@ -55,16 +55,32 @@ export async function renderVoiceFile({ project, line, resolveAsset, format }) {
 }
 
 /**
+ * Ren'Py looks voices up as `voice/<identifier>.<ext>` inside game/. The author picks the Ren'Py
+ * project folder, so the manifests land next to game/ rather than in the shipped game; picking game/
+ * itself works too.
+ */
+export function renpyVoiceFolder(picked) {
+  return picked && /^game$/i.test(picked.label || '') ? 'voice' : 'game/voice';
+}
+
+/** The line Ren'Py needs to play a voice pack automatically. */
+export function renpyAutoVoiceLine(format) {
+  return `define config.auto_voice = "voice/{id}.${format === 'wav' ? 'wav' : 'ogg'}"`;
+}
+
+/**
  * Exports into a folder the author picks (desktop app) or as downloads (browser).
  * `lines` limits the pack to a selection; `skipStatuses` leaves lines with those statuses out of the
  * audio (they stay in the manifest without a file). `workspaceId` is the open project folder, where
- * replaced files are backed up. Returns `{ cancelled }` or a summary.
+ * replaced files are backed up. `engine: 'renpy'` writes game/voice/<identifier>. Returns
+ * `{ cancelled }` or a summary.
  */
-export async function exportVoicePack({ project, lines, resolveAsset, format = 'ogg', folder = 'voice', skipStatuses = [], title = '选择配音包要放进的文件夹', workspaceId = null, onProgress }) {
-  const options = { format: format === 'wav' ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(folder) };
-  const entries = voicePackEntries(project, options, lines);
-  const target = await openVoiceFolder(title, { workspaceId });
+export async function exportVoicePack({ project, lines, resolveAsset, format = 'ogg', folder = 'voice', engine = '', skipStatuses = [], title, workspaceId = null, onProgress }) {
+  const renpy = engine === 'renpy';
+  const target = await openVoiceFolder(title ?? (renpy ? "选择 Ren'Py 工程文件夹（里面有 game 文件夹的那个）" : '选择配音包要放进的文件夹'), { workspaceId });
   if (globalThis.replayDesktop?.voicePack && !target) return { cancelled: true };
+  const options = { format: format === 'wav' ? 'wav' : 'ogg', folder: normalizeVoicePackFolder(renpy ? renpyVoiceFolder(target) : folder) };
+  const entries = voicePackEntries(project, options, lines);
   const tally = emptyTally(), skipped = [], downloads = [];
   const write = async file => {
     if (!target) { downloads.push(file); if (!file.manifest) tally.created += 1; return; }
@@ -103,5 +119,8 @@ export async function exportVoicePack({ project, lines, resolveAsset, format = '
   if (!target) downloadVoiceFiles(downloads);
   const statuses = {};
   for (const entry of entries) statuses[entry.status] = (statuses[entry.status] || 0) + 1;
-  return { directory: target?.path ?? null, tally, entries, skipped, statuses, ...options };
+  // Lines numbered by Replay Lab (L0042) have no Ren'Py identifier, so auto_voice never plays them.
+  const prefix = projectCueIdPrefix(project);
+  const withoutEngineId = renpy ? entries.filter(entry => entry.file && cueIdNumber(entry.id, prefix) !== null).length : 0;
+  return { directory: target?.path ?? null, tally, entries, skipped, statuses, engine, withoutEngineId, ...(renpy ? { autoVoice: renpyAutoVoiceLine(options.format) } : {}), ...options };
 }

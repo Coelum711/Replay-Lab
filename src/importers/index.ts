@@ -10,6 +10,7 @@ export * from './folder.js';
 import { ImporterRegistry } from './registry.js';
 import { TextImporter } from './text.js';
 import { StoryScriptCueImporter } from './cue-markers.js';
+import { RenpyDialogueImporter } from './renpy-dialogue.js';
 import { CocofoliaImporter } from './ccfolia.js';
 import { RplGenImporter } from './rplgen.js';
 import { GenericJsonImporter } from './json.js';
@@ -19,9 +20,11 @@ export function createDefaultImporterRegistry(): ImporterRegistry {
     .register(RplGenImporter)
     .register(CocofoliaImporter)
     .register(GenericJsonImporter)
+    .register(RenpyDialogueImporter)
     .register(StoryScriptCueImporter)
     .register(TextImporter);
 }
 export * from './story-script.js';
 export * from './wheel-history.js';
 export * from './cue-markers.js';
+export * from './renpy-dialogue.js';
