@@ -1,4 +1,4 @@
-// Builds web/skin-remap-*.css: a colour-only mirror of each page's legacy styles.
+// Builds web/skin-remap-*.css: a colour (and minimum type size) mirror of each page's legacy styles.
 //
 // The legacy stylesheets (the inline <style> of each page + web/studio-theme.css) hard-code
 // several hundred colours. Instead of re-theming them rule by rule, this script copies every
@@ -7,8 +7,9 @@
 // from what the colour is used for (background / text / border / shadow) and how it looks
 // (lightness, chroma, hue). The result is scoped to :root:not([data-skin="classic"]), so the
 // classic skin renders exactly as before and every other skin only defines tokens in
-// web/skins.css. Run by `npm run build`; edit the legacy CSS or the EXCEPTIONS below, never
-// the generated files.
+// web/skins.css. Legacy text smaller than 12px is raised to 12px the same way, except the
+// labels drawn over the stage preview. Run by `npm run build`; edit the legacy CSS or the
+// EXCEPTIONS below, never the generated files.
 import { readFile, writeFile } from 'node:fs/promises';
 
 const root = new URL('..', import.meta.url);
@@ -31,6 +32,10 @@ const EXCEPTIONS = {
   '.color-swatch.active': { 'border-color': 'text' },
   'body.studio-shell .workspace': { 'background-color': 'border' },
 };
+
+// Overlay labels on the stage preview stay small so they do not cover the picture.
+const FONT_FLOOR = 12;
+const FONT_FLOOR_SKIP = /\.(stage-(horizon|projection-overlay|guide|onion-ghost|control-label|depth-label)|object-hotspot-box)\b/;
 
 /* ---------- colour parsing ---------- */
 const NAMED = { white: [255, 255, 255, 1], black: [0, 0, 0, 1] };
@@ -178,7 +183,14 @@ function parseBlocks(css) {
 }
 
 const BORDER_SIDES = ['border', 'border-top', 'border-right', 'border-bottom', 'border-left'];
-function colorDeclarations(body) {
+function fontFloor(prop, value, selector) {
+  if (prop !== 'font-size' && prop !== 'font') return null;
+  if (FONT_FLOOR_SKIP.test(selector)) return null;
+  const size = prop === 'font-size' ? value.match(/^(\d+(?:\.\d+)?)px$/) : value.match(/(?:^|\s)(\d+(?:\.\d+)?)px(?=\s*(?:\/|\s))/);
+  return size && parseFloat(size[1]) < FONT_FLOOR ? `font-size:${FONT_FLOOR}px` : null;
+}
+
+function colorDeclarations(body, selector = '') {
   const out = [];
   for (const decl of splitTop(body, ';')) {
     const colon = decl.indexOf(':');
@@ -189,6 +201,8 @@ function colorDeclarations(body) {
     value = value.replace(/\s*!important\s*$/, '');
     const imp = important ? '!important' : '';
     if (prop.startsWith('--')) continue;
+    const floor = fontFloor(prop, value, selector);
+    if (floor) { out.push(['font-size', `${FONT_FLOOR}px`, 'size', imp]); continue; }
     if (prop === 'color' || prop === 'caret-color' || prop === 'text-decoration-color' || prop === '-webkit-text-fill-color') out.push([prop, value, 'text', imp]);
     else if (prop === 'fill') out.push([prop, value, 'fill', imp]);
     else if (prop === 'stroke') out.push([prop, value, 'stroke', imp]);
@@ -230,13 +244,14 @@ function emit(items, stats) {
       if (inner.length) lines.push(`${item.at}{`, ...inner.map(l => '  ' + l), '}');
       continue;
     }
-    const decls = colorDeclarations(item.body);
+    const decls = colorDeclarations(item.body, item.selector);
     if (!decls.length) continue;
     const selectors = splitTop(item.selector, ',');
     const rendered = decls.map(([prop, value, kind, imp]) => {
       let forced;
       for (const sel of selectors) if (EXCEPTIONS[sel] && prop in EXCEPTIONS[sel]) forced = EXCEPTIONS[sel][prop];
       if (forced === null) return null;
+      if (kind === 'size') return `${prop}:${value}${imp}`;
       const mapped = remapValue(value, kind, forced);
       if (mapped !== value) stats.mapped++;
       return `${prop}:${mapped}${imp}`;

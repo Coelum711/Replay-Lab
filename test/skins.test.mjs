@@ -87,6 +87,8 @@ test('the colour remap keeps no legacy palette colours, only skin tokens, shadow
       }
     }
     assert.deepEqual([...leftovers],[],`${page}`);
+    const sizes=[...body.matchAll(/font-size:(\d+(?:\.\d+)?)px/g)].map(m=>Number(m[1]));
+    assert.ok(sizes.length>10&&sizes.every(size=>size>=12),`${page}: legacy text below 12px is raised to 12px`);
     for(const name of new Set([...css.matchAll(/var\(--rl-([a-z0-9-]+)\)/g)].map(m=>m[1])))
       assert.match(skinsCss,new RegExp(`:root:not\\(\\[data-skin="classic"\\]\\)\\{[^}]*--rl-${name}:`),`token --rl-${name} is defined for every skin`);
   }
