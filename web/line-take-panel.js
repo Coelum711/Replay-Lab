@@ -16,8 +16,7 @@ import {
   TtsRegistry,
   VoiceboxLocalTtsProvider,
   resolveVoiceTrim,
-  setVoiceTrim,
-  detectVoiceTailEnd
+  setVoiceTrim
 } from '../dist/index.js';
 import { serviceFetch } from './desktop-client.js';
 import { decodeRecording, fineTuneRecording } from './prosody-audio.js';
@@ -312,7 +311,7 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
   if (active) card.append(row('当前版本', active, true));
   takes.forEach((take, index) => card.append(row(`历史 ${takes.length - index}`, take, false)));
   if (active) card.append(audio);
-  if (active) renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim: onTrim || onEdit, busy });
+  if (active) renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim: onTrim || onEdit });
   if (active && exportRpgMaker) {
     const row = element('div', { className: 'row' });
     const button = element('button', { className: 'small', textContent: '导出当前版本给 RPG Maker（.ogg）', disabled: busy });
@@ -423,14 +422,14 @@ const trimOpen = new Set();
 function stopTrimPreview() { try { trimPreview?.source.stop(); } catch {} try { void trimPreview?.context.close(); } catch {} trimPreview = null; }
 
 /** Waveform with draggable in/out points. Nothing is rewritten: the cut points live on the line. */
-function renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim, busy }) {
+function renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim }) {
   const details = element('details');
   details.dataset.voiceTrim = '1';
   const fileLength = Number(active.metadata?.duration) || 0;
   const stored = resolveVoiceTrim(line, fileLength || null, active);
   details.open = !!stored || trimOpen.has(line.id);
   const fmt = n => `${Number(n).toFixed(2)} 秒`;
-  details.append(element('summary', { textContent: stored ? `剪切音频 · 已剪，保留 ${fmt(stored.length ?? 0)}` : '剪切音频（去掉开头/结尾多余的气音）' }));
+  details.append(element('summary', { textContent: stored ? `剪切音频 · 已剪，保留 ${fmt(stored.length ?? 0)}` : '剪切音频（去掉开头/结尾多余的声音）' }));
   const box = element('div', { className: 'stack' });
   const canvas = element('canvas', { width: 600, height: 72 });
   canvas.dataset.trimWave = '1';
@@ -499,20 +498,6 @@ function renderTrimEditor(card, { element, line, active, resolveAsset, show, onT
   canvas.onpointermove = event => { if (dragging) { clampDraft(dragging, timeAt(event)); sync(); } };
   canvas.onpointerup = canvas.onpointercancel = () => { if (!dragging) return; const which = dragging; dragging = null; commit(which === 'start' ? '剪切音频开头' : '剪切音频结尾'); };
 
-  const auto = element('button', { className: 'small', textContent: '自动去掉尾部气音 / 静音', disabled: busy });
-  auto.dataset.trimAuto = '1';
-  auto.title = '找到最后一个字真正念完的地方，把后面的气音、杂音和静音剪掉，并加一点淡出避免爆音。';
-  auto.onclick = async () => {
-    try {
-      take ??= await load();
-      const end = detectVoiceTailEnd(take.mono, take.sampleRate);
-      const current = draft.end ?? total;
-      if (end === null || end >= current - 0.02) { show('没检测到结尾多余的气音或静音', 'warn'); return; }
-      if (end <= draft.start + 0.1) { show('检测结果太短，没有改动；可以手动拖动结尾', 'warn'); return; }
-      draft.end = end; sync(); commit('自动剪掉尾部气音');
-      show(`已剪掉结尾 ${fmt(current - end)}，可以试听；不满意就拖动或点「恢复完整」`, 'ok');
-    } catch (error) { show(`分析失败：${error?.message || error}`, 'error'); }
-  };
   const listen = element('button', { className: 'small', textContent: '▶ 试听剪后' });
   listen.dataset.trimPreview = '1';
   listen.onclick = async () => {
@@ -548,8 +533,8 @@ function renderTrimEditor(card, { element, line, active, resolveAsset, show, onT
   const labelled = (text, input) => { const label = element('label', { textContent: text }); label.append(input); return label; };
   times.append(labelled('开头 ', startInput), labelled('结尾 ', endInput), info);
   const actions = element('div', { className: 'row' });
-  actions.append(auto, listen, reset);
-  box.append(canvas, times, actions, element('small', { className: 'muted', textContent: '拖动波形上的黄线或输入秒数。原音频文件不会被改动，可随时恢复或撤销；时间轴和所有导出都按剪后的长度算，下一句会自动接上。重 roll 或换版本后会清掉剪切点。' }));
+  actions.append(listen, reset);
+  box.append(canvas, times, actions, element('small', { className: 'muted', textContent: '拖动波形上的黄线或输入秒数，点「试听剪后」确认结尾那段乱叫已经剪干净。原音频文件不会被改动，可随时恢复或撤销；时间轴和所有导出都按剪后的长度算，下一句会自动接上。重 roll 或换版本后会清掉剪切点。' }));
   details.append(box);
   card.append(details);
   sync();

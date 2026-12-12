@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
   StoryScriptImporter, compilePerformance, buildAudioSchedule, buildEditBundle,
-  resolveVoiceTrim, setVoiceTrim, trimmedVoiceDuration, detectVoiceTailEnd, applyVoiceTrimToSamples,
+  resolveVoiceTrim, setVoiceTrim, trimmedVoiceDuration, applyVoiceTrimToSamples,
   adoptGeneratedSpeechAsset, archiveActiveTake, activateVoiceTake
 } from '../dist/index.js';
 
@@ -85,28 +85,6 @@ test('a new take or switching takes clears the cut points', () => {
   assert.equal(line.voiceTrim, undefined);
 });
 
-function synthTake(rate = 16000) {
-  // 1 s of a voiced vowel, 0.5 s of breathy noise, 0.3 s of near-silence.
-  const speech = rate, breath = rate * 0.5, silence = rate * 0.3;
-  const out = new Float32Array(speech + breath + silence);
-  let seed = 7; const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; };
-  for (let i = 0; i < speech; i++) out[i] = 0.6 * Math.sin(2 * Math.PI * 180 * i / rate) + 0.2 * Math.sin(2 * Math.PI * 360 * i / rate);
-  for (let i = 0; i < breath; i++) out[speech + i] = 0.035 * noise();
-  for (let i = 0; i < silence; i++) out[speech + breath + i] = 0.0005 * noise();
-  return { samples: out, rate };
-}
-
-test('auto-detect finds where the last word ends and drops the breath and silence after it', () => {
-  const { samples, rate } = synthTake();
-  const end = detectVoiceTailEnd(samples, rate);
-  assert.ok(end !== null);
-  assert.ok(end >= 1.0 && end <= 1.15, `end ${end}`);
-  // A clean take with nothing to cut is left alone.
-  const clean = samples.slice(0, rate);
-  assert.equal(detectVoiceTailEnd(clean, rate), null);
-  assert.equal(detectVoiceTailEnd(new Float32Array(rate), rate), null, 'pure silence');
-});
-
 test('applying a trim to samples cuts and fades the edges', () => {
   const rate = 1000, samples = new Float32Array(rate * 2).fill(1);
   const out = applyVoiceTrimToSamples(samples, rate, { start: 0.5, end: 1.5, fadeIn: 0.01, fadeOut: 0.06, length: 1 });
@@ -128,7 +106,8 @@ test('the reading panel shows the trim editor and stores edits on the line', asy
   render();
   const editor = host.querySelector('[data-voice-trim]');
   assert.ok(editor, 'trim editor is shown for a voiced line');
-  assert.ok(editor.querySelector('[data-trim-auto]') && editor.querySelector('[data-trim-preview]') && editor.querySelector('[data-trim-wave]'));
+  assert.ok(!editor.querySelector('[data-trim-auto]'), 'no energy-based auto cut: the extra babble is as loud as speech');
+  assert.ok(editor.querySelector('[data-trim-preview]') && editor.querySelector('[data-trim-wave]'));
   const endInput = editor.querySelector('[data-trim-end]');
   assert.equal(endInput.value, '3.00');
   endInput.value = '2.25'; endInput.dispatchEvent(new dom.window.Event('change'));

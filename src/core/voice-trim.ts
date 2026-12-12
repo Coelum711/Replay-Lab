@@ -84,62 +84,6 @@ export function setVoiceTrim(line: ReplayLine, asset: MediaAsset | null | undefi
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-export interface TailDetectOptions {
-  /** Analysis frame, seconds. */
-  frame?: number;
-  /** A frame is loud speech if within this many dB of the take's peak frame. */
-  speechDb?: number;
-  /** Quieter frames still count as speech when tonal (low zero-crossing rate)… */
-  quietDb?: number;
-  /** …i.e. a zero-crossing rate below this (crossings per sample). Breath/hiss is noise-like and crosses far more often. */
-  maxZcr?: number;
-  /** Consecutive speech frames needed so a click or pop is not taken as the last word. */
-  minRun?: number;
-  /** Kept after the last speech frame so the final consonant is not clipped. */
-  tailPad?: number;
-}
-
-/**
- * Finds where the last real speech ends, ignoring trailing silence and breath/hiss noise.
- * Returns the suggested end time in seconds, or null when nothing should be cut.
- */
-export function detectVoiceTailEnd(samples: Float32Array, sampleRate: number, options: TailDetectOptions = {}): number | null {
-  if (!samples.length || !(sampleRate > 0)) return null;
-  const hop = Math.max(16, Math.round((options.frame ?? 0.01) * sampleRate));
-  const frames = Math.floor(samples.length / hop);
-  if (frames < 4) return null;
-  const rms = new Float32Array(frames), zcr = new Float32Array(frames);
-  let peak = 0;
-  for (let f = 0; f < frames; f++) {
-    let sum = 0, crossings = 0, prev = samples[f * hop]!;
-    for (let i = f * hop; i < (f + 1) * hop; i++) {
-      const s = samples[i]!; sum += s * s;
-      if ((s >= 0) !== (prev >= 0)) crossings++;
-      prev = s;
-    }
-    rms[f] = Math.sqrt(sum / hop); zcr[f] = crossings / hop;
-    if (rms[f]! > peak) peak = rms[f]!;
-  }
-  if (peak < 1e-4) return null;
-  const loud = peak * Math.pow(10, -(options.speechDb ?? 26) / 20);
-  const quiet = peak * Math.pow(10, -(options.quietDb ?? 40) / 20);
-  const maxZcr = options.maxZcr ?? 0.18;
-  const isSpeech = (f: number) => rms[f]! >= loud || (rms[f]! >= quiet && zcr[f]! < maxZcr);
-  const minRun = Math.max(1, options.minRun ?? 3);
-  let last = -1;
-  for (let f = frames - 1, run = 0; f >= 0; f--) {
-    run = isSpeech(f) ? run + 1 : 0;
-    if (run >= minRun) { last = f + minRun - 1; break; }
-  }
-  if (last < 0) return null;
-  // Walk forward through the decaying tail of that last word while it is still tonal.
-  while (last + 1 < frames && rms[last + 1]! >= quiet && zcr[last + 1]! < maxZcr) last++;
-  const total = samples.length / sampleRate;
-  const end = Math.min(total, (last + 1) * hop / sampleRate + (options.tailPad ?? 0.08));
-  // Not worth trimming less than ~50 ms.
-  return total - end < 0.05 ? null : round(end);
-}
-
 /** Cuts a decoded take the same way playback does (for exports that write audio files). */
 export function applyVoiceTrimToSamples(samples: Float32Array, sampleRate: number, trim: ResolvedVoiceTrim | null): Float32Array {
   if (!trim) return samples;
