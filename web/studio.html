@@ -62,6 +62,9 @@ body.layout-edit .workspace{grid-template-columns:var(--left-panel) 7px minmax(5
 </style>
 <style>[hidden]{display:none!important}</style>
 <link rel="stylesheet" href="./studio-theme.css">
+<link rel="stylesheet" href="./skin-remap-studio.css">
+<link rel="stylesheet" href="./skins.css">
+<script src="./skin.js"></script>
 </head>
 <body class="studio-shell home-visible">
 <header class="app-bar">
@@ -76,6 +79,7 @@ body.layout-edit .workspace{grid-template-columns:var(--left-panel) 7px minmax(5
   <div class="home-section-title"><h3>最近的工程</h3><span id="recentCount">准备开始</span></div><div id="recentProjects" class="recent-list"><div class="recent-empty">打开一个工程文件夹，继续上次的创作。</div></div>
   <div class="home-tools"><button class="home-tool" id="homeScript"><span class="tool-number">01 / SCRIPT</span><strong>从台本开始</strong><p>导入跑团 Log 或剧情台本，<br>整理对话、角色与场景。</p></button><button class="home-tool" id="homeStage"><span class="tool-number">02 / DIRECT</span><strong>安排一场演出</strong><p>预览舞台、编排动作，<br>调整镜头与对白节奏。</p></button><button class="home-tool" id="homeVoice"><span class="tool-number">03 / VOICE</span><strong>给角色一个声音</strong><p>设置语言、角色声线与口音，<br>试听并保存合适的表演。</p></button></div>
   <footer class="home-footer"><span>Replay Lab · Desktop Edition</span><span>文字 · 舞台 · 声音</span></footer>
+  <section class="home-skin" aria-labelledby="homeSkinTitle"><h3 id="homeSkinTitle">界面皮肤</h3><div class="skin-choices" role="group" aria-labelledby="homeSkinTitle"><button type="button" class="skin-choice" data-skin-choice="studio" aria-pressed="false"><i class="skin-swatch" aria-hidden="true"></i>默认</button><button type="button" class="skin-choice" data-skin-choice="classic" aria-pressed="false"><i class="skin-swatch" aria-hidden="true"></i>经典紫</button><button type="button" class="skin-choice" data-skin-choice="paper" aria-pressed="false"><i class="skin-swatch" aria-hidden="true"></i>稿纸</button><button type="button" class="skin-choice" data-skin-choice="stage" aria-pressed="false"><i class="skin-swatch" aria-hidden="true"></i>舞台</button></div></section>
 </div></main>
 <dialog id="appSettingsDialog" class="settings-dialog"><div class="settings-heading"><h2>语言与声音设置</h2><button id="closeAppSettings" aria-label="关闭设置">×</button></div><div class="settings-body" id="appSettingsBody"><p>设置全剧默认语言和声音服务。留空或 auto 表示跟随台本语言；角色和单句可单独覆盖。跨语言朗读需在“声音与连接”中设置翻译服务，或为台词填写译文。画面字幕保持原文。</p></div><div class="settings-footer"><span>Replay Lab 0.57.1-dev</span><button id="settingsVoice" class="primary">声音与连接 →</button></div></dialog>
 <div id="bootGuard" class="boot-guard" role="alert" aria-live="assertive"><strong>Replay Lab 正在加载…</strong><div class="boot-help">如果这条提示持续存在，说明 Studio 脚本没有成功启动。</div></div>

@@ -6,7 +6,7 @@
   "license": "GPL-3.0-only",
   "description": "Text-first TRPG replay compiler and renderer glue layer.",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/update-runtime-manifest.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/update-runtime-manifest.mjs && node scripts/build-skin-remap.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:bridge": "python3 -m unittest discover -s bridge -p 'test_*.py' -v",
     "check": "tsc -p tsconfig.json --noEmit",
