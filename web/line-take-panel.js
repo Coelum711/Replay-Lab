@@ -5,7 +5,6 @@ import {
   persistGeneratedSpeech,
   prepareLineSpeech,
   normalizeProsodyCurve,
-  prosodyOffsetAt,
   prosodyIsFlat,
   assertProsodyReenactment,
   speechInputFingerprint,
@@ -17,7 +16,8 @@ import {
   VoiceboxLocalTtsProvider
 } from '../dist/index.js';
 import { serviceFetch } from './desktop-client.js';
-import { decodeRecording, fineTuneRecording } from './prosody-audio.js';
+import { decodeRecording, fineTuneRecording, takeWaveform } from './prosody-audio.js';
+import { createProsodyCurveEditor } from './prosody-curve-editor.js';
 import { referenceAudio, toReferenceWav, withTemporaryReference } from './reference-take.js';
 
 const endpoint = (key, fallback) => { try { return localStorage.getItem(`replaylab.${key}`) || fallback; } catch { return fallback; } };
@@ -380,7 +380,7 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
   replaceLabel.prepend(replaceBox);
   card.append(replaceLabel);
 
-  const context = { element, project, line, character, show, onEdit, busy, enqueue, resolveAsset, active, rerender: () => onChanged(false) };
+  const context = { element, project, line, character, show, onEdit, busy, enqueue, resolveAsset, active, audio, rerender: () => onChanged(false) };
   renderSegmentEditor(card, context);
   renderPitchCurve(card, context);
   renderVoiceChoice(card, { element, line, character, show, onEdit, rerender: () => onChanged(false), project, resolveAsset, active });
@@ -466,32 +466,46 @@ function renderSegmentEditor(card, { element, line, show, onEdit, rerender }) {
   card.append(details);
 }
 
-/** Nine-point pitch envelope. Local fine-tune keeps the take and only bends pitch; re-record asks the bridge to follow it. */
-function renderPitchCurve(card, { element, project, line, character, show, onEdit, busy, enqueue, resolveAsset, active, rerender }) {
+const pitchOpen = new Set();
+/**
+ * Intonation curve: free control points on a ±4 semitone grid whose middle line keeps the take's own intonation
+ * (web/prosody-curve-editor.js, shared with the 声音 page). Local fine-tune keeps the take and only bends pitch;
+ * re-record asks the bridge to follow it.
+ */
+function renderPitchCurve(card, { element, project, line, character, show, onEdit, busy, enqueue, resolveAsset, active, audio, rerender }) {
   const details = element('details');
   details.dataset.pitchCurve = '1';
   const stored = line.speech?.prosodyCurve;
   const curve = normalizeProsodyCurve(stored);
-  const points = Array.from({ length: 9 }, (_, i) => ({ position: i / 8, semitones: prosodyOffsetAt(curve, i / 8) }));
-  details.open = !!stored && !prosodyIsFlat(curve);
-  details.append(element('summary', { textContent: prosodyIsFlat(curve) ? '语调曲线（音高起伏）' : '语调曲线 · 已设置' }));
+  details.open = (!!stored && !prosodyIsFlat(curve)) || pitchOpen.has(line.id);
+  const summary = element('summary');
+  const title = next => { summary.textContent = prosodyIsFlat(next) ? '语调曲线（音高起伏）' : '语调曲线 · 已设置'; };
+  title(curve);
+  details.append(summary);
   const box = element('div', { className: 'stack' });
-  box.append(element('small', { className: 'muted', textContent: `从左到右是这句从头到尾：${spokenTextOf(line).slice(0, 40)}` }));
-  const sliders = element('div', { className: 'row' });
-  sliders.style.cssText = 'gap:2px;align-items:flex-end;flex-wrap:nowrap';
-  points.forEach((point, index) => {
-    const column = element('label', { className: 'stack' });
-    column.style.cssText = 'align-items:center;gap:2px;font-size:10px;min-width:0;flex:1';
-    const value = element('span', { textContent: `${point.semitones > 0 ? '+' : ''}${point.semitones.toFixed(1)}` });
-    const input = element('input', { type: 'range', min: '-4', max: '4', step: '0.5', value: String(point.semitones) });
-    input.dataset.pitchPoint = String(index);
-    input.style.cssText = 'writing-mode:vertical-lr;direction:rtl;height:84px;width:18px';
-    input.oninput = () => { value.textContent = `${Number(input.value) > 0 ? '+' : ''}${Number(input.value).toFixed(1)}`; };
-    input.onchange = () => { points[index].semitones = Number(input.value); line.speech ??= {}; line.speech.prosodyCurve = normalizeProsodyCurve(points); onEdit('修改语调曲线'); };
-    column.append(value, input, element('span', { textContent: `${Math.round(point.position * 100)}%` }));
-    sliders.append(column);
+  const editor = createProsodyCurveEditor({
+    document: card.ownerDocument, curve: stored, text: resolveCachedSpeech(project, line).text,
+    onCommit(next, label) { line.speech ??= {}; line.speech.prosodyCurve = next; title(next); onEdit(label); }
   });
-  box.append(sliders, element('small', { className: 'muted', textContent: '单位是半音：+2 是往上抬两个半音，-2 是往下压。' }));
+  editor.element.dataset.pitchEditor = '1';
+  box.append(editor.element);
+  let waveform = false;
+  const loadWaveform = () => {
+    if (waveform || !active) return;
+    waveform = true;
+    takeWaveform(active, resolveAsset).then(peaks => editor.setWaveform(peaks)).catch(() => { waveform = false; });
+  };
+  details.addEventListener('toggle', () => {
+    if (!details.open) { pitchOpen.delete(line.id); return; }
+    pitchOpen.add(line.id); editor.refresh(); loadWaveform();
+  });
+  if (details.open) loadWaveform();
+  if (audio) {
+    const follow = () => editor.setPlayhead(audio.duration ? audio.currentTime / audio.duration : null);
+    for (const type of ['timeupdate', 'seeked']) audio.addEventListener(type, follow);
+    for (const type of ['ended', 'emptied']) audio.addEventListener(type, () => editor.setPlayhead(null));
+  }
+  box.append(element('small', { className: 'muted', textContent: active ? '背景淡淡的是当前版本的波形；播放时有橙色进度线。' : '还没有配音：生成后背景会显示当前版本的波形。' }));
   const actions = element('div', { className: 'row' });
   const reset = element('button', { className: 'small', textContent: '归零' });
   reset.onclick = () => { if (line.speech) delete line.speech.prosodyCurve; onEdit('清空语调曲线'); rerender(); };

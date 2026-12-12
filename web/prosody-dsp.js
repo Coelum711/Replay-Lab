@@ -1,5 +1,5 @@
 import SoundTouch from './vendor/soundtouch/SoundTouch.js';
-import {normalizeProsodyCurve,prosodyIsFlat,prosodyOffsetAt} from '../dist/speech/prosody.js';
+import {normalizeProsodyCurve,prosodyIsFlat,prosodySampler} from '../dist/speech/prosody.js';
 
 /** Offline, tempo-preserving pitch envelope. Input/output lengths are identical. */
 export function processPitchCurve(channels,sampleRate,inputCurve) {
@@ -9,6 +9,8 @@ export function processPitchCurve(channels,sampleRate,inputCurve) {
   if(channels.some(c=>c.length!==length||!c.every(Number.isFinite)))throw new Error('音频数据无效。');
   const curve=normalizeProsodyCurve(inputCurve);
   if(prosodyIsFlat(curve))return channels.map(c=>c.slice());
+  // Same smooth (monotone cubic) curve the editors draw; tangents are worked out once, not per sample.
+  const offsetAt=prosodySampler(curve);
   const st=new SoundTouch({sampleRate});
   st.setStretchParameters({sequenceMs:40,seekWindowMs:10,overlapMs:8,quickSeek:false});
   const block=Math.max(64,Math.round(sampleRate*0.01)),pad=Math.round(sampleRate*0.2),flush=Math.round(sampleRate*0.5);
@@ -16,7 +18,7 @@ export function processPitchCurve(channels,sampleRate,inputCurve) {
   for(let position=-pad;position<length+flush;position+=block){
     // The processor buffers analysis windows; use its consumed input timeline.
     const sourceTime=position-st.inputBuffer.frameCount+block/2;
-    st.pitchSemitones=prosodyOffsetAt(curve,Math.max(0,Math.min(1,sourceTime/(length-1))));
+    st.pitchSemitones=offsetAt(Math.max(0,Math.min(1,sourceTime/(length-1))));
     const frames=new Float32Array(block*2);
     for(let i=0;i<block;i++){
       const at=position+i;
@@ -34,7 +36,7 @@ export function processPitchCurve(channels,sampleRate,inputCurve) {
   for(let i=0;i<length;i++){
     // Near the zero line crossfade back to the untouched original; no cumulative edits.
     const edge=Math.max(0,Math.min(1,(i-sampleRate*.004)/(sampleRate*.021),(length-1-i-sampleRate*.004)/(sampleRate*.021)));
-    const wet=edge*Math.min(1,Math.abs(prosodyOffsetAt(curve,i/Math.max(1,length-1)))/0.15);
+    const wet=edge*Math.min(1,Math.abs(offsetAt(i/Math.max(1,length-1)))/0.15);
     for(let c=0;c<channels.length;c++)result[c][i]=channels[c][i]*(1-wet)+joined[(i+pad)*2+c]*wet;
   }
   st.clear();return result;

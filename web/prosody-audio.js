@@ -24,3 +24,21 @@ export async function fineTuneRecording(blob,decoded,curve,{signal}={}){
     worker.postMessage({channels:decoded.channels,sampleRate:decoded.sampleRate,curve});
   });
 }
+
+// Waveform guides for the curve editor: peaks only (a few KB per take), keyed by asset and revision so a new take is read afresh.
+const waveforms=new Map();
+export async function takeWaveform(asset,resolveAsset,{decode=decodeRecording,columns=4096}={}){
+  const key=`${asset.id}:${asset.metadata?.contentRevision||asset.sourcePath||asset.uri||''}`;
+  if(!waveforms.has(key)){
+    waveforms.set(key,(async()=>{
+      const source=await resolveAsset(asset.id);
+      const blob=typeof source==='string'?await (await fetch(source)).blob():source;
+      if(!blob)throw new Error('当前版本的音频读取失败');
+      const {channels}=await decode(blob),length=channels[0]?.length||0,count=Math.max(1,Math.min(columns,length)),peaks=new Float32Array(count);
+      for(let c=0;c<count;c++){const from=Math.floor(c*length/count),to=Math.max(from+1,Math.floor((c+1)*length/count));let peak=0;for(const channel of channels)for(let i=from;i<to;i++){const v=Math.abs(channel[i]);if(v>peak)peak=v;}peaks[c]=peak;}
+      return peaks;
+    })());
+    while(waveforms.size>8)waveforms.delete(waveforms.keys().next().value);
+  }
+  try{return await waveforms.get(key);}catch(error){waveforms.delete(key);throw error;}
+}
