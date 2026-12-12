@@ -144,6 +144,7 @@ async function start(){
     if(voicePackOwners.get(request.token)!==event.sender.id)throw Error('导出文件夹不属于当前窗口，请重新选择');
     switch(request.action){
       case 'list':return voicePacks.list(request.token,request.folder);
+      case 'read-manifest':return voicePacks.readManifest(request.token);
       case 'write':return voicePacks.write(request.token,request.path,request.data);
       case 'close':voicePackOwners.delete(request.token);voicePacks.close(request.token);return null;
       default:throw Error('未知配音包操作');

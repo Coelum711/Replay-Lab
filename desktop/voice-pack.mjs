@@ -70,6 +70,14 @@ export class VoicePackFolders{
     }
     return out.sort((a,b)=>a.name.localeCompare(b.name));
   }
+  /** The pack's voice-manifest.json already in the folder (text), or null; to notice another project's pack. */
+  async readManifest(token){
+    const session=this.session(token);
+    if(!await this.files.exists(session.id,'voice-manifest.json'))return null;
+    const data=await this.files.read(session.id,'voice-manifest.json');
+    if(data.byteLength>20*1024*1024)return null;
+    return Buffer.from(data).toString('utf8');
+  }
   /** Writes one file; returns created / updated (with the backup path) / unchanged. */
   async write(token,relative,data){
     const session=this.session(token),target=voicePackTarget(relative);
