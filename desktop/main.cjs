@@ -10,7 +10,9 @@ async function start(){
   const {WorkspaceFiles}=await import('./files.mjs');
   const {APP_ORIGIN,appResource,localRequest,safeExternal}=await import('./policy.mjs');
   const {WORKSPACE_DIRECTORIES}=await import('../dist/workspace/layout.js');
+  const {VoicePackFolders}=await import('./voice-pack.mjs');
   const files=new WorkspaceFiles(),windows=new Set(),requests=new Map(),streamOwners=new Map();
+  const voicePacks=new VoicePackFolders({workspaces:files}),voicePackOwners=new Map();
   let mainWindow,preferences={recent:[]};
   await app.whenReady();
   const preferencesFile=path.join(app.getPath('userData'),'desktop.json');
@@ -64,6 +66,7 @@ async function start(){
     win.on('closed',()=>{
       windows.delete(win);for(const [token,owner] of streamOwners)if(owner===ownerId){void files.abort(token);streamOwners.delete(token);}
       for(const [key,job] of requests)if(job.owner===ownerId){job.controller.abort();requests.delete(key);}
+      for(const [token,owner] of voicePackOwners)if(owner===ownerId){voicePacks.close(token);voicePackOwners.delete(token);}
     });
   }
   function revealMain(){if(!mainWindow||mainWindow.isDestroyed())createMain();mainWindow.show();mainWindow.focus();}
@@ -79,7 +82,7 @@ async function start(){
   app.on('second-instance',revealMain);
   app.on('activate',revealMain);
   app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
-  app.on('before-quit',()=>{void files.dispose();});
+  app.on('before-quit',()=>{void files.dispose();voicePacks.dispose();});
   handle('replay:recent',()=>preferences.recent.map(({id,label,updatedAt})=>({id,label,updatedAt})));
   handle('replay:workspace',async(event,request)=>{
     const {action,id,relative,data,expected}=request;
@@ -130,6 +133,21 @@ async function start(){
       await fs.writeFile(path.join(directory,name),Buffer.from(item.data),{flag:'wx'});written.push(name);
     }
     return {directory,written};
+  });
+  // Voice packs (台词 ID named audio + manifest) are updated in place: see desktop/voice-pack.mjs.
+  handle('replay:voice-pack',async(event,request)=>{
+    if(request.action==='choose'){
+      const result=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{title:String(request.title||'选择配音包要放进的文件夹'),buttonLabel:'导出到这里',properties:['openDirectory','createDirectory']});
+      if(result.canceled||!result.filePaths[0])return null;
+      const opened=await voicePacks.open(result.filePaths[0],{workspaceId:request.workspaceId});voicePackOwners.set(opened.token,event.sender.id);return opened;
+    }
+    if(voicePackOwners.get(request.token)!==event.sender.id)throw Error('导出文件夹不属于当前窗口，请重新选择');
+    switch(request.action){
+      case 'list':return voicePacks.list(request.token,request.folder);
+      case 'write':return voicePacks.write(request.token,request.path,request.data);
+      case 'close':voicePackOwners.delete(request.token);voicePacks.close(request.token);return null;
+      default:throw Error('未知配音包操作');
+    }
   });
   handle('replay:plugins',async(event,request)=>{
     const id=String(request.id||'');

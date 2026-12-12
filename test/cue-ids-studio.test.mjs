@@ -39,4 +39,14 @@ test('Studio writes 台词 IDs back into a pasted script and finds edited lines 
   // A line added in the editor gets the next ID, never a used one.
   $('addLine').click();await tick(20);
   assert.deepEqual(rowCueIds(),['L0001','L0003','L0002']);
+
+  // 配音包 panel: a second episode switches its ID prefix so file names never clash in one game.
+  assert.equal($('cueIdPrefix').value,'L');
+  $('cueIdPrefix').value='E2';$('applyCueIdPrefix').click();await tick(20);
+  assert.deepEqual(rowCueIds(),['E2_0001','E2_0003','E2_0002']);
+  assert.equal($('cueIdPrefix').value,'E2_');
+  assert.match($('voicePackStatus').textContent,/E2_0001 这样的写法，共 3 句/);
+  $('cueIdPrefix').value='第二话';$('applyCueIdPrefix').click();
+  assert.match($('voicePackStatus').textContent,/英文字母开头/);
+  assert.deepEqual(rowCueIds(),['E2_0001','E2_0003','E2_0002']);
 });

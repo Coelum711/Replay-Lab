@@ -1030,6 +1030,8 @@ export interface ReplaySettings {
   dialogueSkin?: import('./dialogue-skin.js').DialogueSkin | null;
   /** Default for lines that do not choose cut or move themselves. Absent = cut. */
   stageMoveDefault?: import('./move-curves.js').StageMove | null;
+  /** Last voice-pack export choices (also where engine scripts point their voice files). */
+  voicePack?: { format?: 'ogg' | 'wav'; folder?: string };
 }
 
 export interface ReplayProject {
@@ -1052,6 +1054,8 @@ export interface ReplayProject {
   sceneGraph: SceneGraphSettings;
   /** Number of the next 台词 ID to give out (`L0043` after `L0042`); deleted IDs are never reused. */
   cueIdNext?: number;
+  /** Letters in front of the number (`L` → `L0042`, `E1_` → `E1_0042`); absent means `L`. */
+  cueIdPrefix?: string;
   /**
    * Import-time only: the line cueIds came from the source itself (ID markers in a script, engine
    * dialogue identifiers), so a re-import may match lines by them. normalizeReplayProject drops it.
