@@ -561,12 +561,15 @@ export class CanvasStageRenderer {
   private stateStartCache = new Map<string, number>();
   private renderTail: Promise<unknown> = Promise.resolve();
   private renderTicket = 0;
+  /** The on-screen context; frames are painted off screen first so a half-drawn frame is never shown. */
+  private readonly screenCtx: CanvasRenderingContext2D;
+  private backBuffer: HTMLCanvasElement | null = null;
 
   constructor(options: CanvasStageRendererOptions) {
     this.canvas = options.canvas;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas is unavailable.');
-    this.ctx = ctx;
+    this.ctx = ctx; this.screenCtx = ctx;
     this.performance = options.performance; this.preloadCharacterImages();
     this.resolveAsset = options.resolveAsset;
   }
@@ -1979,7 +1982,29 @@ export class CanvasStageRenderer {
     return result;
   }
 
+  /**
+   * Paints the frame into a back buffer, then shows it in one step. Drawing awaits images that may still be
+   * loading; painting straight onto the visible canvas let the browser show a frame without its dialogue box.
+   */
   private async drawFrame(index: number, localTime: number): Promise<void> {
+    const { width, height } = this.canvas;
+    let buffer = this.backBuffer;
+    if (!buffer) { buffer = this.canvas.ownerDocument?.createElement?.('canvas') ?? null; this.backBuffer = buffer; }
+    const bufferCtx = buffer?.getContext('2d') ?? null;
+    if (!buffer || !bufferCtx) { await this.paintFrame(index, localTime); return; }
+    if (buffer.width !== width || buffer.height !== height) { buffer.width = width; buffer.height = height; }
+    bufferCtx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx = bufferCtx;
+    try { await this.paintFrame(index, localTime); }
+    finally { this.ctx = this.screenCtx; }
+    const screen = this.screenCtx;
+    screen.save();
+    screen.setTransform(1, 0, 0, 1, 0, 0); screen.globalAlpha = 1; screen.globalCompositeOperation = 'copy';
+    screen.drawImage(buffer, 0, 0);
+    screen.restore();
+  }
+
+  private async paintFrame(index: number, localTime: number): Promise<void> {
     this.customObjectHitRegions = [];
     const line = this.performance.lines[index];
     const { width, height } = this.canvas;
