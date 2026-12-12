@@ -24,3 +24,26 @@ test('reconnecting another project does not write a backup or modify either proj
   assert.equal((await ws.list()).length,1);assert.equal((await ws.loadProject()).lines[0].text,'Keep me.');
   const empty=new MemoryProjectWorkspace();assert.equal(await backupBeforeRecovery(empty,draft,null),null);assert.equal((await empty.list()).length,0);
 });
+
+test('recoveryPlan skips backup when the draft matches the folder or the folder is newer',async()=>{
+  const {recoveryPlan,describeDraftChanges}=await import('../web/recovery-workspace.js');
+  const ws=new MemoryProjectWorkspace(),draft=TextImporter.parse('Arthur: Same.\nAlfred: Also same.');
+  await ws.saveProject(draft);
+  const loaded=await ws.loadProject();
+  assert.equal(recoveryPlan(structuredClone(draft),loaded).kind,'same');
+  assert.equal(recoveryPlan(draft,null).kind,'empty');
+  const edited=structuredClone(draft);edited.lines[0].text='Changed.';
+  assert.equal(recoveryPlan(edited,loaded,{snapshotAt:1000,diskModifiedAt:2000}).kind,'disk-newer');
+  const plan=recoveryPlan(edited,loaded,{snapshotAt:3000,diskModifiedAt:2000});
+  assert.equal(plan.kind,'draft-changes');assert.equal(plan.edited,1);assert.equal(plan.added,0);
+  assert.match(describeDraftChanges(plan),/改动 1 句/);
+  assert.equal(recoveryPlan(edited,loaded).kind,'draft-changes');
+  assert.equal((await ws.list()).length,1);
+});
+
+test('recoveryPlan ignores key order differences from a reloaded manifest',async()=>{
+  const {recoveryPlan}=await import('../web/recovery-workspace.js');
+  const draft=TextImporter.parse('Arthur: Hello.');
+  const shuffled=Object.fromEntries(Object.entries(structuredClone(draft)).reverse());
+  assert.equal(recoveryPlan(draft,shuffled).kind,'same');
+});

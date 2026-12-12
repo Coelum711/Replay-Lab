@@ -16,7 +16,7 @@ import { mountPoseOutfitPanel } from './pose-outfit-panel.js';
 const posePreviewState=new Map();
 import { ProjectLinkHost } from './project-link.js';
 import { diagnoseWorkspaceAssets } from './workspace-diagnostics.js';
-import { backupBeforeRecovery, isRecoveryWorkspace } from './recovery-workspace.js';
+import { backupBeforeRecovery, describeDraftChanges, isRecoveryWorkspace, manifestModifiedAt, recoveryPlan } from './recovery-workspace.js';
 import { createExportSession } from './export-session.js';
 import {desktopCall} from './desktop-client.js';
 import {renderDialogueSkinCard} from './dialogue-skin-card.js';
@@ -306,7 +306,7 @@ async function chooseWorkspace(recentId,{replaceRecovered=false}={}){
   if(workspaceConnecting)return;
   workspaceConnecting=true;
   const previousWorkspace=workspace,owner=project;
-  const reconnect=!!recoveryConnection&&!replaceRecovered;
+  let reconnect=!!recoveryConnection&&!replaceRecovered,recoveryNote='';
   try{
     const chosen=await BrowserFileSystemWorkspace.choose({recentId:typeof recentId==='string'?recentId:undefined});
     const existing=await chosen.loadProject();
@@ -314,9 +314,14 @@ async function chooseWorkspace(recentId,{replaceRecovered=false}={}){
     let backupPath=null,savedVersion=editVersion;
     if(reconnect){
       if(!isRecoveryWorkspace(owner,existing))throw new Error('所选目录可能属于另一个工程，无法确认与恢复稿的关联。恢复稿仍保留，请选择原工程目录，或空文件夹另存。');
-      if(existing&&!confirm(`将保留当前恢复稿的台词、音频绑定和演出设置，并连接「${chosen.label}」。目录中的工程会先备份到 backups，再保存恢复稿；不会重新生成音频。继续吗？`))return;
-      if(!existing&&owner.assets.length&&!confirm('这个目录没有工程文件。可以把恢复稿另存到这里，但原图片和音频不会自动搬过来。要找回已有素材，请取消并选择原工程目录。仍要另存吗？'))return;
-      backupPath=await backupBeforeRecovery(chosen,owner,existing);
+      const plan=recoveryPlan(owner,existing,{snapshotAt:recoveryConnection?.snapshotAt||null,diskModifiedAt:await manifestModifiedAt(chosen)});
+      if(plan.kind==='same'||plan.kind==='disk-newer'){
+        // Nothing unsaved in the draft (or the folder is newer): open the folder as-is, no backup, no overwrite.
+        reconnect=false;recoveryNote=plan.kind==='same'?'恢复稿与目录一致，已直接打开目录工程':'目录里的工程比恢复稿新，已打开目录版本';
+      }else if(plan.kind==='draft-changes'){
+        if(!confirm(`恢复稿里有「${chosen.label}」还没保存的修改：${describeDraftChanges(plan)}。\n\n继续：先把目录里现在的工程备份到 backups，再保存恢复稿（不会重新生成音频）。\n取消：什么都不改，恢复稿也继续保留。`))return;
+        backupPath=await backupBeforeRecovery(chosen,owner,existing);
+      }else if(owner.assets.length&&!confirm('这个目录没有工程文件。可以把恢复稿另存到这里，但原图片和音频不会自动搬过来。要找回已有素材，请取消并选择原工程目录。仍要另存吗？'))return;
     }else if(existing&&project?.lines?.length&&!confirm(`所选目录已有工程「${existing.title||'未命名 Replay'}」。打开它会替换当前 ${project.lines.length} 行工程。继续吗？`))return;
     if(project!==owner)return;
     // Keep the restored project and its runtime files until all writes succeed.
@@ -335,6 +340,7 @@ async function chooseWorkspace(recentId,{replaceRecovered=false}={}){
     invalidateMediaCaches();renderAll();
     try{await refreshWorkspace()}catch(error){$('#workspaceDetail').textContent=`工程已连接，但素材列表读取失败：${error.message||error}`}
     if(workspace===chosen){void scanAssetFolders({quiet:true});void refreshPlugins()}
+    if(recoveryNote)$('#importStatus').textContent=`${recoveryNote} · ${project.lines.length} 行`;
     if(reconnect){
       const issues=await diagnoseWorkspaceAssets(owner.assets,chosen);
       if(project!==owner||workspace!==chosen)return;
@@ -1672,7 +1678,7 @@ async function initRecovery(){
   if(recoverySnapshot?.project?.lines?.length){const age=Math.max(0,Date.now()-recoverySnapshot.updatedAt),mins=Math.round(age/60000);$('#recoveryText').textContent=`${recoverySnapshot.project.title||'未命名工程'} · ${recoverySnapshot.project.lines.length} 行 · ${mins<60?mins+' 分钟前':Math.round(mins/60)+' 小时前'}${recoverySnapshot.workspaceLabel?' · 原目录 '+recoverySnapshot.workspaceLabel:''}`;$('#recoveryBar').hidden=false;project=createProject('未命名 Replay');history.reset(project,'等待恢复');renderAll();$('#importDetails').open=false;return}
   await setProject(createProject('未命名 Replay'),'新建工程');$('#importDetails').open=true;
 }
-$('#restoreRecovery').onclick=async()=>{if(!recoverySnapshot)return;clearTimeout(saveTimer);runtimeFiles.clear();workspace=null;workspaceConflict=false;$('#reloadWorkspace').hidden=true;$('#projectState').textContent='已恢复 · 待连接素材';$('#projectState').className='status warn';$('#saveProject').disabled=true;$('#workspaceDetail').textContent='已恢复台词、音频绑定和演出设置。重新连接原工程目录后可读取已保存的图片和音频。';$('#recoveryBar').hidden=true;await setProject(structuredClone(recoverySnapshot.project),'自动恢复快照',{workspaceId:recoverySnapshot.workspaceId,workspaceLabel:recoverySnapshot.workspaceLabel,workspaceRecentId:recoverySnapshot.workspaceRecentId||null});const recentId=await recoveryRecentId(recoverySnapshot);if(recentId&&recoveryConnection)await chooseWorkspace(recentId)};
+$('#restoreRecovery').onclick=async()=>{if(!recoverySnapshot)return;clearTimeout(saveTimer);runtimeFiles.clear();workspace=null;workspaceConflict=false;$('#reloadWorkspace').hidden=true;$('#projectState').textContent='已恢复 · 待连接素材';$('#projectState').className='status warn';$('#saveProject').disabled=true;$('#workspaceDetail').textContent='已恢复台词、音频绑定和演出设置。重新连接原工程目录后可读取已保存的图片和音频。';$('#recoveryBar').hidden=true;await setProject(structuredClone(recoverySnapshot.project),'自动恢复快照',{workspaceId:recoverySnapshot.workspaceId,workspaceLabel:recoverySnapshot.workspaceLabel,workspaceRecentId:recoverySnapshot.workspaceRecentId||null,snapshotAt:recoverySnapshot.updatedAt||null});const recentId=await recoveryRecentId(recoverySnapshot);if(recentId&&recoveryConnection)await chooseWorkspace(recentId)};
 /** The desktop recent-project entry the snapshot came from: by stable id, or (older snapshots) by a unique folder name. */
 async function recoveryRecentId(snapshot){const desktop=globalThis.replayDesktop;if(!desktop?.recent||!snapshot)return null;try{const items=await desktopCall('recent');if(snapshot.workspaceRecentId&&items.some(item=>item.id===snapshot.workspaceRecentId))return snapshot.workspaceRecentId;const named=snapshot.workspaceLabel?items.filter(item=>item.label===snapshot.workspaceLabel):[];return named.length===1?named[0].id:null}catch{return null}}
 $('#reconnectRecovery').onclick=()=>chooseWorkspace();
