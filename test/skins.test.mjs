@@ -114,3 +114,19 @@ test('every skin keeps text readable: 4.5:1 for body, secondary and button text'
     for(const status of ['ok','warn','bad'])assert.ok(contrast(palette[status],palette[`${status}-soft`])>=4.5,`${name}: ${status} badge`);
   }
 });
+
+test('script rows fill exactly the slots the long-Log virtual list reserves (44px lines, 32px headings)',async()=>{
+  const virtual=await read('web/virtual-script-list.js');
+  assert.match(virtual,/row\.kind === 'line' \? 44 : 32/,'virtual list slot sizes');
+  const rule=selector=>{const at=skinsCss.indexOf(selector+'{');assert.ok(at>=0,selector);return skinsCss.slice(at+selector.length+1,skinsCss.indexOf('}',at));};
+  const scope=':root:not([data-skin="classic"]) .script-viewport ';
+  assert.match(rule(scope+'.line-item'),/(^|;)height:44px/);
+  assert.match(rule(scope+'.outline-head'),/(^|;)height:32px/);
+  const beat=rule(scope+'.outline-head.beat');
+  assert.match(beat,/height:28px/);assert.match(beat,/margin:2px \d+px 2px \d+px/,'28px + 2px + 2px margins = 32px');
+});
+
+test('chapter and scene titles get their own width instead of a 24px column',()=>{
+  assert.doesNotMatch(studioHtml,/\.outline-head\{display:grid;grid-template-columns:24px /);
+  assert.match(studioHtml,/\.outline-head \.head-toggle\{[^}]*text-overflow:ellipsis/);
+});
