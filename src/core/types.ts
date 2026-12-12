@@ -1031,7 +1031,7 @@ export interface ReplaySettings {
   /** Default for lines that do not choose cut or move themselves. Absent = cut. */
   stageMoveDefault?: import('./move-curves.js').StageMove | null;
   /** Last voice-pack export choices (also where engine scripts point their voice files). */
-  voicePack?: { format?: 'ogg' | 'wav'; folder?: string };
+  voicePack?: { format?: 'ogg' | 'wav'; folder?: string; engine?: 'renpy' };
 }
 
 export interface ReplayProject {
@@ -1057,10 +1057,12 @@ export interface ReplayProject {
   /** Letters in front of the number (`L` → `L0042`, `E1_` → `E1_0042`); absent means `L`. */
   cueIdPrefix?: string;
   /**
-   * Import-time only: the line cueIds came from the source itself (ID markers in a script, engine
-   * dialogue identifiers), so a re-import may match lines by them. normalizeReplayProject drops it.
+   * Import-time only: the line cueIds came from the source itself, so a re-import may match lines by
+   * them. `true` for ID markers in a script; `'engine'` for an engine's own identifiers (Ren'Py's
+   * dialogue.tab), which also replace a matched line's ID because the engine plays by them.
+   * normalizeReplayProject drops it.
    */
-  cueIdsFromSource?: boolean;
+  cueIdsFromSource?: boolean | 'engine';
 }
 
 export interface PerformanceState {

@@ -301,6 +301,9 @@ export function reimportScriptPreservingSetup(current: ReplayProject, imported: 
     reusedLineAuthoring += 1;
     if (match.similar) matchedBySimilarText += 1;
     const next = preserveLineAuthoring(remapped, previous);
+    // An engine's identifiers change with the wording (Ren'Py hashes the line); the engine looks
+    // voices up by the new one, so it replaces the line's old ID.
+    if (imported.cueIdsFromSource === 'engine' && isValidCueId(remapped.cueId)) next.cueId = remapped.cueId;
     const before = spokenOf(previous), after = spokenOf(next);
     const asset = next.audioAssetId ? current.assets.find(item => item.id === next.audioAssetId) : undefined;
     if (asset && before !== after) {
