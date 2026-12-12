@@ -130,6 +130,30 @@ export function removeStageActor(line: ReplayLine, stage: Array<Pick<DirectStage
   if (line.stageTransforms) delete line.stageTransforms[characterId];
 }
 
+/**
+ * Removing someone from a row only edits that row, and every following hand-arranged row still lists them,
+ * so they popped back one line later. This also takes them off the following rows of the same stretch.
+ * Stops at a new chapter/scene, when they speak or are brought in again, or at the first row they are not on.
+ * Returns how many following rows were changed.
+ */
+export function removeStageActorForward(lines: ReplayLine[], index: number, characterId: string): number {
+  let changed = 0;
+  for (let j = index + 1; j < lines.length; j += 1) {
+    const line = lines[j]!;
+    if (line.chapterTitle || line.sceneTitle) break;
+    if (line.speakerId === characterId && line.type !== 'command') break;
+    if (line.scene?.enterIds?.includes(characterId)) break;
+    if (line.type === 'command' && line.command?.kind === 'enter' && line.command.characterId === characterId) break;
+    if (line.stageMode !== 'custom') continue;              // automatic rows follow the row before them
+    if (!(line.stageIds ?? []).includes(characterId)) break;
+    line.stageIds = (line.stageIds ?? []).filter(id => id !== characterId);
+    if (line.stagePositions) delete line.stagePositions[characterId];
+    if (line.stageTransforms) delete line.stageTransforms[characterId];
+    changed += 1;
+  }
+  return changed;
+}
+
 export function actorsByDirectSlot(line: ReplayLine, performanceLine?: Pick<PerformanceLine, 'stage'> | null): Record<DirectStageSlot, string[]> {
   const stage = performanceLine?.stage ?? [];
   const ids = line.stageMode === 'custom' ? (line.stageIds ?? []) : stage.map(actor => actor.characterId);

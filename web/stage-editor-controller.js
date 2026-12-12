@@ -1,6 +1,7 @@
 import {
   addStageActorToSlot,
   removeStageActor,
+  removeStageActorForward,
   effectiveStageTransform,
   defaultStageTransform,
   setStageActorTransform,
@@ -146,7 +147,7 @@ export class StageDirectEditorController {
       el.querySelector('.stage-scale-handle').onpointerdown=e=>this.beginScale(e,el,actor,line,stage);
       const depthHandle=el.querySelector('.stage-depth-handle');if(depthHandle)depthHandle.onpointerdown=e=>this.beginDepth(e,el,actor,line,stage);
       const facing=el.querySelector('.stage-facing-toggle');if(facing)facing.onclick=e=>{e.stopPropagation();this.toggleFacing(actor,line,stage,character)};
-      el.querySelector('.stage-remove-visual').onclick=e=>{e.stopPropagation();removeStageActor(line,stage,actor.characterId);this.onMutation?.('从本句舞台移除角色',`stage-remove:${line.id}:${actor.characterId}`)};
+      el.querySelector('.stage-remove-visual').onclick=e=>{e.stopPropagation();removeStageActor(line,stage,actor.characterId);const project=this.getProject?.();const at=project?project.lines.indexOf(line):-1;const more=at>=0?removeStageActorForward(project.lines,at,actor.characterId):0;this.onMutation?.(more?`从本句起移除角色（后面 ${more} 句一起）`:'从本句舞台移除角色',`stage-remove:${line.id}:${actor.characterId}`);if(more)this.flashHint?.(`已从本句和后面 ${more} 句移除（到他再说话或换场景为止）。`)};
     }
     const add=host.querySelector('[data-stage-add]');if(add)add.onchange=()=>{if(!add.value)return;const free=['left','center','right'].find(slot=>!stage.some(actor=>actor.position===slot))||'center';if(!addStageActorToSlot(line,stage,add.value,free)){add.value='';return}this.onMutation?.('在舞台添加角色',`stage-add:${line.id}`)};
   }
