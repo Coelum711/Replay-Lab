@@ -14,7 +14,10 @@ import {
   splitSpeechSegments,
   stripTextTags,
   TtsRegistry,
-  VoiceboxLocalTtsProvider
+  VoiceboxLocalTtsProvider,
+  resolveVoiceTrim,
+  setVoiceTrim,
+  detectVoiceTailEnd
 } from '../dist/index.js';
 import { serviceFetch } from './desktop-client.js';
 import { decodeRecording, fineTuneRecording } from './prosody-audio.js';
@@ -228,7 +231,7 @@ const TONE_GROUPS = [
   ['节奏', [['慢慢说', 'slowly'], ['着急', 'rushed, words tumbling out'], ['结巴', 'stammering'], ['中间停顿', 'with a short pause in the middle']]]
 ];
 
-export function renderLineTakePanel(host, { project, line, workspace, resolveAsset, onChanged, onEdit, clearAudio, bgmOptions, setBgm, importBgm, character, exportRpgMaker }) {
+export function renderLineTakePanel(host, { project, line, workspace, resolveAsset, onChanged, onEdit, onTrim, clearAudio, bgmOptions, setBgm, importBgm, character, exportRpgMaker }) {
   const active = project.assets.find(asset => asset.id === line.audioAssetId) || null;
   const takes = listVoiceTakes(project, line);
   const element = (tag, props = {}) => Object.assign(document.createElement(tag), props);
@@ -309,6 +312,7 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
   if (active) card.append(row('当前版本', active, true));
   takes.forEach((take, index) => card.append(row(`历史 ${takes.length - index}`, take, false)));
   if (active) card.append(audio);
+  if (active) renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim: onTrim || onEdit, busy });
   if (active && exportRpgMaker) {
     const row = element('div', { className: 'row' });
     const button = element('button', { className: 'small', textContent: '导出当前版本给 RPG Maker（.ogg）', disabled: busy });
@@ -396,6 +400,162 @@ export function renderLineTakePanel(host, { project, line, workspace, resolveAss
   music.append(label, add);
   card.append(music);
   host.append(card);
+}
+
+// Decoded takes for the waveform, keyed by asset + revision so a new take is decoded afresh.
+const decodedTakes = new Map();
+async function decodeTake(asset, resolveAsset) {
+  const key = `${asset.id}:${asset.metadata?.contentRevision || asset.sourcePath || ''}`;
+  if (decodedTakes.has(key)) return decodedTakes.get(key);
+  const source = await resolveAsset(asset.id);
+  const blob = typeof source === 'string' ? await (await fetch(source)).blob() : source;
+  if (!blob) throw new Error('当前版本的音频读取失败');
+  const decoded = await decodeRecording(blob);
+  const mono = new Float32Array(decoded.channels[0].length);
+  for (const channel of decoded.channels) for (let i = 0; i < mono.length; i++) mono[i] += channel[i] / decoded.channels.length;
+  const take = { ...decoded, mono };
+  decodedTakes.set(key, take);
+  while (decodedTakes.size > 6) decodedTakes.delete(decodedTakes.keys().next().value);
+  return take;
+}
+let trimPreview = null;
+const trimOpen = new Set();
+function stopTrimPreview() { try { trimPreview?.source.stop(); } catch {} try { void trimPreview?.context.close(); } catch {} trimPreview = null; }
+
+/** Waveform with draggable in/out points. Nothing is rewritten: the cut points live on the line. */
+function renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim, busy }) {
+  const details = element('details');
+  details.dataset.voiceTrim = '1';
+  const fileLength = Number(active.metadata?.duration) || 0;
+  const stored = resolveVoiceTrim(line, fileLength || null, active);
+  details.open = !!stored || trimOpen.has(line.id);
+  const fmt = n => `${Number(n).toFixed(2)} 秒`;
+  details.append(element('summary', { textContent: stored ? `剪切音频 · 已剪，保留 ${fmt(stored.length ?? 0)}` : '剪切音频（去掉开头/结尾多余的气音）' }));
+  const box = element('div', { className: 'stack' });
+  const canvas = element('canvas', { width: 600, height: 72 });
+  canvas.dataset.trimWave = '1';
+  canvas.style.cssText = 'width:100%;height:72px;cursor:ew-resize;touch-action:none;border-radius:4px;background:rgba(0,0,0,.25)';
+  const startInput = element('input', { type: 'number', min: '0', step: '0.01' });
+  startInput.dataset.trimStart = '1'; startInput.style.width = '6em';
+  const endInput = element('input', { type: 'number', min: '0', step: '0.01' });
+  endInput.dataset.trimEnd = '1'; endInput.style.width = '6em';
+  const info = element('small', { className: 'muted' });
+  let total = fileLength;
+  let draft = { start: stored?.start ?? 0, end: stored?.end ?? (fileLength || null) };
+  let take = null;
+
+  const draw = () => {
+    if (!take || !total) return;
+    const ctx = (() => { try { return canvas.getContext('2d'); } catch { return null; } })();
+    if (!ctx) return;
+    const w = canvas.width, h = canvas.height, mid = h / 2;
+    ctx.clearRect(0, 0, w, h);
+    {
+      const per = take.mono.length / w;
+      ctx.fillStyle = 'rgba(180,160,230,.9)';
+      for (let x = 0; x < w; x++) {
+        let lo = 0, hi = 0;
+        const from = Math.floor(x * per), to = Math.min(take.mono.length, Math.floor((x + 1) * per));
+        for (let i = from; i < to; i++) { const v = take.mono[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+        ctx.fillRect(x, mid - hi * mid, 1, Math.max(1, (hi - lo) * mid));
+      }
+    }
+    const sx = draft.start / total * w, ex = (draft.end ?? total) / total * w;
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.fillRect(0, 0, sx, h); ctx.fillRect(ex, 0, w - ex, h);
+    ctx.fillStyle = '#ffd166';
+    ctx.fillRect(Math.max(0, sx - 1), 0, 2, h); ctx.fillRect(Math.min(w - 2, ex - 1), 0, 2, h);
+  };
+  const sync = () => {
+    startInput.value = draft.start.toFixed(2);
+    endInput.value = (draft.end ?? total).toFixed(2);
+    startInput.max = endInput.max = total ? total.toFixed(2) : '';
+    const kept = (draft.end ?? total) - draft.start;
+    info.textContent = total ? `保留 ${fmt(Math.max(0, kept))} / 原长 ${fmt(total)}` : '';
+    draw();
+  };
+  const commit = label => {
+    const end = draft.end !== null && total && draft.end >= total - 0.005 ? null : draft.end;
+    setVoiceTrim(line, active, draft.start > 0.005 || end !== null ? { start: draft.start, end: end ?? (fileLength ? null : total || null) } : null);
+    onTrim(label);
+  };
+  const clampDraft = (key, value) => {
+    const v = Math.max(0, Math.min(total || Infinity, Number(value) || 0));
+    if (key === 'start') draft.start = Math.min(v, (draft.end ?? total) - 0.05);
+    else draft.end = Math.max(v, draft.start + 0.05);
+    draft.start = Math.max(0, draft.start);
+  };
+  startInput.onchange = () => { clampDraft('start', startInput.value); sync(); commit('剪切音频开头'); };
+  endInput.onchange = () => { clampDraft('end', endInput.value); sync(); commit('剪切音频结尾'); };
+  let dragging = null;
+  const timeAt = event => { const rect = canvas.getBoundingClientRect(); return Math.max(0, Math.min(1, (event.clientX - rect.left) / (rect.width || 1))) * total; };
+  canvas.onpointerdown = event => {
+    if (!total) return;
+    const t = timeAt(event);
+    dragging = Math.abs(t - draft.start) <= Math.abs(t - (draft.end ?? total)) ? 'start' : 'end';
+    canvas.setPointerCapture?.(event.pointerId);
+    clampDraft(dragging, t); sync();
+  };
+  canvas.onpointermove = event => { if (dragging) { clampDraft(dragging, timeAt(event)); sync(); } };
+  canvas.onpointerup = canvas.onpointercancel = () => { if (!dragging) return; const which = dragging; dragging = null; commit(which === 'start' ? '剪切音频开头' : '剪切音频结尾'); };
+
+  const auto = element('button', { className: 'small', textContent: '自动去掉尾部气音 / 静音', disabled: busy });
+  auto.dataset.trimAuto = '1';
+  auto.title = '找到最后一个字真正念完的地方，把后面的气音、杂音和静音剪掉，并加一点淡出避免爆音。';
+  auto.onclick = async () => {
+    try {
+      take ??= await load();
+      const end = detectVoiceTailEnd(take.mono, take.sampleRate);
+      const current = draft.end ?? total;
+      if (end === null || end >= current - 0.02) { show('没检测到结尾多余的气音或静音', 'warn'); return; }
+      if (end <= draft.start + 0.1) { show('检测结果太短，没有改动；可以手动拖动结尾', 'warn'); return; }
+      draft.end = end; sync(); commit('自动剪掉尾部气音');
+      show(`已剪掉结尾 ${fmt(current - end)}，可以试听；不满意就拖动或点「恢复完整」`, 'ok');
+    } catch (error) { show(`分析失败：${error?.message || error}`, 'error'); }
+  };
+  const listen = element('button', { className: 'small', textContent: '▶ 试听剪后' });
+  listen.dataset.trimPreview = '1';
+  listen.onclick = async () => {
+    try {
+      take ??= await load();
+      stopTrimPreview();
+      const context = new AudioContext();
+      const buffer = context.createBuffer(take.channels.length, take.channels[0].length, take.sampleRate);
+      take.channels.forEach((data, i) => buffer.copyToChannel(data, i));
+      const source = context.createBufferSource(), gain = context.createGain();
+      source.buffer = buffer; source.connect(gain).connect(context.destination);
+      const resolved = resolveVoiceTrim({ voiceTrim: { start: draft.start, end: draft.end } }, total) ?? { start: 0, end: null, fadeIn: 0, fadeOut: 0, length: total };
+      const length = resolved.length ?? total - resolved.start, now = context.currentTime + 0.02;
+      gain.gain.setValueAtTime(resolved.fadeIn ? 0 : 1, now);
+      if (resolved.fadeIn) gain.gain.linearRampToValueAtTime(1, now + resolved.fadeIn);
+      if (resolved.fadeOut) { gain.gain.setValueAtTime(1, now + length - resolved.fadeOut); gain.gain.linearRampToValueAtTime(0, now + length); }
+      source.start(now, resolved.start, length);
+      source.onended = () => { if (trimPreview?.source === source) stopTrimPreview(); };
+      trimPreview = { context, source };
+    } catch (error) { show(`试听失败：${error?.message || error}`, 'error'); }
+  };
+  const reset = element('button', { className: 'small', textContent: '恢复完整', disabled: !stored });
+  reset.dataset.trimReset = '1';
+  reset.onclick = () => { draft = { start: 0, end: total || null }; sync(); setVoiceTrim(line, active, null); onTrim('恢复完整音频'); };
+
+  const load = async () => {
+    const decoded = await decodeTake(active, resolveAsset);
+    if (!fileLength) { total = decoded.duration; if (draft.end === null) draft.end = total; }
+    take = decoded; sync();
+    return decoded;
+  };
+  const times = element('div', { className: 'row' });
+  const labelled = (text, input) => { const label = element('label', { textContent: text }); label.append(input); return label; };
+  times.append(labelled('开头 ', startInput), labelled('结尾 ', endInput), info);
+  const actions = element('div', { className: 'row' });
+  actions.append(auto, listen, reset);
+  box.append(canvas, times, actions, element('small', { className: 'muted', textContent: '拖动波形上的黄线或输入秒数。原音频文件不会被改动，可随时恢复或撤销；时间轴和所有导出都按剪后的长度算，下一句会自动接上。重 roll 或换版本后会清掉剪切点。' }));
+  details.append(box);
+  card.append(details);
+  sync();
+  const loadWave = () => { if (!take) load().catch(error => { info.textContent = `波形读取失败：${error?.message || error}`; }); };
+  if (details.open) loadWave();
+  details.addEventListener('toggle', () => { if (details.open) { trimOpen.add(line.id); loadWave(); } else trimOpen.delete(line.id); });
 }
 
 const spokenTextOf = line => stripTextTags(line.speech?.textOverride || line.text || '');

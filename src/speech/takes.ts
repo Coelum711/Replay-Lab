@@ -48,4 +48,5 @@ export function activateVoiceTake(project: ReplayProject, line: ReplayLine, take
     if (value === undefined) delete take.metadata[key]; else take.metadata[key] = value;
   }
   take.metadata.archivedAt = new Date().toISOString();
+  delete line.voiceTrim;
 }

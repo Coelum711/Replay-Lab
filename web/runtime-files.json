@@ -29,6 +29,7 @@
     "core/stage-slots.js",
     "core/text-tags.js",
     "core/types.js",
+    "core/voice-trim.js",
     "editor/batch.js",
     "editor/camera.js",
     "editor/characters.js",

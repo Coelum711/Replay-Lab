@@ -19,3 +19,4 @@ export * from './dialogue-skin.js';
 export * from './move-curves.js';
 export * from './stage-slots.js';
 export * from './layers.js';
+export * from './voice-trim.js';
