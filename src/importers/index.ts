@@ -9,7 +9,7 @@ export * from './folder.js';
 
 import { ImporterRegistry } from './registry.js';
 import { TextImporter } from './text.js';
-import { StoryScriptImporter } from './story-script.js';
+import { StoryScriptCueImporter } from './cue-markers.js';
 import { CocofoliaImporter } from './ccfolia.js';
 import { RplGenImporter } from './rplgen.js';
 import { GenericJsonImporter } from './json.js';
@@ -19,8 +19,9 @@ export function createDefaultImporterRegistry(): ImporterRegistry {
     .register(RplGenImporter)
     .register(CocofoliaImporter)
     .register(GenericJsonImporter)
-    .register(StoryScriptImporter)
+    .register(StoryScriptCueImporter)
     .register(TextImporter);
 }
 export * from './story-script.js';
 export * from './wheel-history.js';
+export * from './cue-markers.js';

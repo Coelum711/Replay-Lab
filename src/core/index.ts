@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './id.js';
 export * from './project.js';
 export * from './normalize.js';
+export * from './cue-ids.js';
 export * from './character-name.js';
 export * from './face.js';
 export * from './compiler.js';

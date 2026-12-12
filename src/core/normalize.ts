@@ -6,6 +6,7 @@ import { parseDirectorCommand } from './directives.js';
 import { normalizeSceneGraphSettings } from './scene-graph.js';
 import { normalizeProsodyCurve } from '../speech/prosody.js';
 import { cleanCameraTransform } from './camera.js';
+import { ensureCueIds } from './cue-ids.js';
 
 /**
  * Normalize an imported / recovered ReplayProject into the current runtime shape.
@@ -165,5 +166,8 @@ export function normalizeReplayProject(input: ReplayProject | Record<string, any
       line.mouth = 'off';
     }
   }
+  // 台词 IDs: old projects get theirs here, in script order, and keep them from then on.
+  delete project.cueIdsFromSource;
+  ensureCueIds(project);
   return project;
 }
