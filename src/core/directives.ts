@@ -31,6 +31,19 @@ export const FILTER_ALIASES: Record<string, string> = {
 const SHAKE_STRENGTHS: Record<string, number> = { 轻: 5, 中: 12, 强: 24, light: 5, medium: 12, strong: 24 };
 const SHAKE_PATTERNS: Record<string, 'fixed' | 'random'> = { 固定: 'fixed', 规律: 'fixed', fixed: 'fixed', 随机: 'random', random: 'random' };
 const FLASH_COLORS: Record<string, string> = { black: '#000000', white: '#ffffff', red: '#b3121d', 黑: '#000000', 白: '#ffffff', 红: '#b3121d' };
+export const WEATHER_ALIASES: Record<string, string> = {
+  雨: 'rain', 下雨: 'rain', rain: 'rain', 雪: 'snow', 下雪: 'snow', snow: 'snow', 暴风雪: 'blizzard', 风雪: 'blizzard', blizzard: 'blizzard',
+  余烬: 'embers', 火星: 'embers', embers: 'embers', 浮尘: 'dust', 尘: 'dust', dust: 'dust', 星光: 'stars', 星: 'stars', stars: 'stars',
+  烟雾: 'smoke', 烟: 'smoke', 雾: 'smoke', smoke: 'smoke', 无: 'none', 停: 'none', none: 'none', off: 'none', 关: 'none'
+};
+const WEATHER_STRENGTHS: Record<string, number> = { 轻: 0.4, 小: 0.4, 中: 0.7, 强: 1, 大: 1, light: 0.4, medium: 0.7, strong: 1 };
+export const LOOK_ALIASES: Record<string, string> = {
+  剪影: 'silhouette', 黑影: 'silhouette', silhouette: 'silhouette', 全息: 'hologram', 投影: 'hologram', 通讯: 'hologram', hologram: 'hologram',
+  暗: 'dark', 压暗: 'dark', dark: 'dark', 亮: 'bright', 高亮: 'bright', bright: 'bright', 正常: 'none', 无: 'none', none: 'none', normal: 'none'
+};
+const ON_WORDS = new Set(['开', '开始', 'on', 'start']), OFF_WORDS = new Set(['关', '结束', '无', 'off', 'end', 'stop']);
+const WEATHER_HELP = '/weather 写法：/weather 雨 [轻/中/强 或 0~1]。可用：雨 雪 暴风雪 余烬 浮尘 星光 烟雾；/weather 无 停止。效果一直持续到下一条 /weather。';
+const BLOCKER_HELP = '/blocker 写法：/blocker 颜色 [不透明度0~1] [渐变秒]，例如 /blocker 黑 1 0.8 黑场、/blocker 黑 0.5 半透明暗幕、/blocker 无 0.8 撤掉。颜色可写 黑 白 红 或 #rrggbb。';
 
 function tokenize(input: string): string[] {
   const out: string[] = [];
@@ -68,7 +81,10 @@ function commandName(raw: string): DirectorCommandKind | null {
     cg: 'cg', object: 'object', obj: 'object', prop: 'object', bgm: 'bgm', music: 'bgm', ambient: 'ambient', ambience: 'ambient', amb: 'ambient', sfx: 'sfx', se: 'sfx', sound: 'sfx',
     camera: 'camera', cam: 'camera', transition: 'transition', trans: 'transition',
     scene: 'scene', chapter: 'chapter', wait: 'wait', pause: 'wait', flash: 'flash', shake: 'shake', quake: 'shake', emote: 'emote', mark: 'emote', filter: 'filter', grade: 'filter', card: 'card', eyecatch: 'card',
-    pose: 'pose', 姿势: 'pose', outfit: 'outfit', costume: 'outfit', 服装: 'outfit'
+    pose: 'pose', 姿势: 'pose', outfit: 'outfit', costume: 'outfit', 服装: 'outfit',
+    weather: 'weather', 天气: 'weather', blocker: 'blocker', veil: 'blocker', 遮罩: 'blocker', 幕: 'blocker',
+    monologue: 'monologue', 独白: 'monologue', location: 'location', loc: 'location', 地点: 'location', 报幕: 'location',
+    look: 'look', 外观: 'look', tint: 'look'
   };
   return aliases[key] ?? null;
 }
@@ -240,6 +256,50 @@ export function parseDirectorCommand(project: ReplayProject, text: string): Dire
     if ('error' in parsed) return { command: null, error: `/filter ${parsed.error}` };
     return { command: { kind, value: encodeFilterValue(preset, parsed.params) } };
   }
+  if (kind === 'weather') {
+    const first = args[0] ?? '';
+    const value = WEATHER_ALIASES[first] ?? WEATHER_ALIASES[first.toLowerCase()];
+    if (!value) return { command: null, error: WEATHER_HELP };
+    if (value === 'none') return { command: { kind, value: 'none' } };
+    const word = args[1];
+    const intensity = word === undefined ? 0.7 : WEATHER_STRENGTHS[word] ?? Number(word);
+    if (!(intensity > 0) || intensity > 1) return { command: null, error: WEATHER_HELP };
+    return { command: { kind, value: `${value} ${intensity}` } };
+  }
+  if (kind === 'blocker') {
+    const [colorArg = '', ...rest] = args;
+    const off = OFF_WORDS.has(colorArg) || colorArg.toLowerCase() === 'none';
+    const color = off ? 'none' : FLASH_COLORS[colorArg.toLowerCase()] ?? (/^#[0-9a-f]{6}$/i.test(colorArg) ? colorArg.toLowerCase() : null);
+    if (!color) return { command: null, error: BLOCKER_HELP };
+    const numbers = rest.map(Number);
+    if (numbers.some(n => !Number.isFinite(n))) return { command: null, error: BLOCKER_HELP };
+    const alpha = off ? 0 : numbers.length ? numbers[0]! : 1;
+    const fade = off ? (numbers[0] ?? 0.6) : (numbers[1] ?? 0.6);
+    if (alpha < 0 || alpha > 1 || fade < 0 || fade > 10) return { command: null, error: BLOCKER_HELP };
+    return { command: { kind, value: `${color} ${alpha}`, duration: fade } };
+  }
+  if (kind === 'monologue') {
+    const word = (args[0] ?? '开').toLowerCase();
+    if (!ON_WORDS.has(word) && !OFF_WORDS.has(word)) return { command: null, error: '/monologue 写法：/monologue 开 进入独白（画面压暗、台词居中大字），/monologue 关 回到对话框。' };
+    return { command: { kind, value: ON_WORDS.has(word) ? 'on' : 'off' } };
+  }
+  if (kind === 'location') {
+    const numbers = args.filter(arg => /^\d+(?:\.\d+)?$/.test(arg));
+    const words = args.filter(arg => !/^\d+(?:\.\d+)?$/.test(arg));
+    if (!words.length) return { command: null, error: '/location 写法：/location 地点 [副标题] [秒]，例如 /location 旧城区 "深夜 23:40" 3。不会停顿。' };
+    const seconds = numbers.length ? Number(numbers.at(-1)) : 3.2;
+    if (!(seconds > 0) || seconds > 30) return { command: null, error: '/location 秒数需要在 0 到 30 之间。' };
+    return { command: { kind, value: words[0]!, target: words.slice(1).join(' '), duration: seconds } };
+  }
+  if (kind === 'look') {
+    const [who, word] = args;
+    if (!who || !word) return { command: null, error: '/look 写法：/look 角色 剪影|全息|暗|亮|正常。一直保持到下次 /look。' };
+    const c = character(project, who);
+    if (!c) return { command: null, error: `找不到角色：${who}` };
+    const value = LOOK_ALIASES[word] ?? LOOK_ALIASES[word.toLowerCase()];
+    if (!value) return { command: null, error: `未知外观：${word}。可用：剪影 全息 暗 亮 正常。` };
+    return { command: { kind, target: who, characterId: c.id, value } };
+  }
   if (kind === 'card') {
     const numbers = args.filter(arg => /^\d+(?:\.\d+)?$/.test(arg));
     const words = args.filter(arg => !/^\d+(?:\.\d+)?$/.test(arg));
@@ -314,6 +374,11 @@ export function formatDirectorCommand(project: ReplayProject, command: ReplayDir
     case 'plugin': return `/${command.target ?? ''}${command.value ? ` ${command.value}` : ''}`;
     case 'card': return `/card ${quoteArg(command.value ?? '')}${command.target ? ` ${quoteArg(command.target)}` : ''} ${Math.max(0.01, Number(command.duration) || 2.6)}`;
     case 'flash': return `/flash ${command.value ?? '#000000'} ${Math.max(0.01, Number(command.duration) || 0.5)}`;
+    case 'weather': { const [kind = 'none', intensity] = String(command.value ?? 'none').split(' '); const word = Object.keys(WEATHER_ALIASES).find(key => WEATHER_ALIASES[key] === kind) ?? kind; return kind === 'none' ? '/weather 无' : `/weather ${word}${intensity ? ` ${intensity}` : ''}`; }
+    case 'blocker': { const [color = 'none', alpha = '1'] = String(command.value ?? 'none').split(' '); const fade = Math.max(0, Number(command.duration ?? 0.6)); return color === 'none' ? `/blocker 无 ${fade}` : `/blocker ${color} ${alpha} ${fade}`; }
+    case 'monologue': return `/monologue ${command.value === 'off' ? '关' : '开'}`;
+    case 'location': return `/location ${quoteArg(command.value ?? '')}${command.target ? ` ${quoteArg(command.target)}` : ''} ${Math.max(0.01, Number(command.duration) || 3.2)}`;
+    case 'look': return `/look ${quoteArg(charName ?? command.target ?? '')} ${Object.keys(LOOK_ALIASES).find(key => LOOK_ALIASES[key] === command.value) ?? command.value ?? '正常'}`;
   }
 }
 

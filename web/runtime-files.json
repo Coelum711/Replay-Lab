@@ -8,6 +8,7 @@
     "assets/index.js",
     "core/acting.js",
     "core/beats.js",
+    "core/blocker.js",
     "core/body-import.js",
     "core/body.js",
     "core/camera.js",

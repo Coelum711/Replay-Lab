@@ -1,5 +1,6 @@
 import { pluginCommand, pluginFilter, pluginTransition, reportPluginError, hash01 as pluginHash } from '../plugins/stage-plugins.js';
-import { drawEmote, drawTaggedText, drawTransitionCover, MASK_TRANSITIONS, MASK_TRANSITION_SECONDS, screenFilterCss, drawScreenFilterOverlay, drawChapterCard } from './stage-fx.js';
+import { drawEmote, drawTaggedText, drawTransitionCover, MASK_TRANSITIONS, MASK_TRANSITION_SECONDS, screenFilterCss, drawScreenFilterOverlay, drawChapterCard, drawWeather, drawLocationCaption, portraitLookStyle, drawHologramScanlines } from './stage-fx.js';
+import { blockerAt } from '../core/blocker.js';
 import type {
   CharacterLayerSet,
   FaceTemplate,
@@ -733,10 +734,11 @@ export class CanvasStageRenderer {
     draw: () => Promise<void> | void,
     line: PerformanceLine,
     localTime: number,
-    ambient?: { color: string; intensity: number } | null
+    ambient?: { color: string; intensity: number } | null,
+    overlay?: ((surface: CanvasRenderingContext2D) => void) | null
   ): Promise<void> {
     const hasAmbient = Boolean(ambient && ambient.intensity > 0);
-    if (!activeEffectStack(effects) && !hasAmbient) { await draw(); return; }
+    if (!activeEffectStack(effects) && !hasAmbient && !overlay) { await draw(); return; }
     const target = this.ctx;
     const depth = this.scratchDepth++;
     const scratch = this.scratchCanvas(depth, false); const scratchCtx = scratch.getContext('2d');
@@ -744,6 +746,8 @@ export class CanvasStageRenderer {
     this.ctx = scratchCtx;
     try { await draw(); } catch (error) { this.scratchDepth--; throw error; } finally { this.ctx = target; }
     if (hasAmbient && ambient) this.tintSurface(scratchCtx, ambient.color, ambient.intensity);
+    // Overlays such as hologram scanlines paint only over what was just drawn (source-atop).
+    if (overlay) { scratchCtx.save(); overlay(scratchCtx); scratchCtx.restore(); }
     for (const filter of effects?.filters ?? []) if (filter.enabled !== false && filter.kind === 'tint') this.tintSurface(scratchCtx, filter.color ?? '#ffffff', Number(filter.amount ?? 0.25));
     const mask = effects?.mask;
     if (mask && mask.kind !== 'none') {
@@ -1797,11 +1801,16 @@ export class CanvasStageRenderer {
           if (focusMode === 'subtle') { alpha = isCurrent ? 1 : 0.78; focusScale = isCurrent ? 1.02 : 0.985; }
           else if (focusMode === 'strong') { alpha = isCurrent ? 1 : 0.48; focusScale = isCurrent ? 1.045 : 0.96; }
           if (line.camera === 'focus-speaker') { if (!isCurrent) alpha *= 0.52; else focusScale *= 1.08; }
+          const look = line.looks?.[actor.characterId];
+          if (look === 'bright') { alpha = 1; focusScale = Math.max(1, focusScale); }
+          const lookStyle = portraitLookStyle(look, line.start + localTime);
+          if (lookStyle) alpha *= lookStyle.alpha;
           alpha *= stageMotion.alpha;
           // Classic "talking hop": the speaker bobs up once as their line starts.
           const hop = isCurrent && line.type === 'dialogue' && this.performance.settings.speakerHop !== false && localTime < 0.26
             ? -Math.sin(Math.PI * localTime / 0.26) * height * 0.016 : 0;
-          this.ctx.save(); this.ctx.globalAlpha = alpha; this.ctx.translate(stageMotion.dx, stageMotion.dy + hop);
+          this.ctx.save(); this.ctx.globalAlpha = alpha; this.ctx.translate(stageMotion.dx + (lookStyle?.jitter ?? 0), stageMotion.dy + hop);
+          if (lookStyle) { const base = this.ctx.filter && this.ctx.filter !== 'none' ? `${this.ctx.filter} ` : ''; this.ctx.filter = base + lookStyle.filter; }
           const expressionName = line.state.expressions[actor.characterId] ?? 'default';
           const hasLayerModel = Boolean(layerSelection.base || layerSelection.overlay || layerSelection.eyes || layerSelection.eyelids || layerSelection.pupils || layerSelection.brows || layerSelection.mouth);
           const mirror = shouldMirrorActor(character, actor);
@@ -1825,7 +1834,7 @@ export class CanvasStageRenderer {
             this.ctx.strokeStyle = `${character.color || '#8b7cf0'}88`; this.ctx.stroke(); this.ctx.fillStyle = '#fff'; this.ctx.textAlign = 'center'; this.ctx.textBaseline = 'middle'; this.ctx.fillText(character.name, rect.cx, nameY + 13);
           }
           this.ctx.restore();
-        }, line, localTime, actorFx.ambient);
+        }, line, localTime, actorFx.ambient, line.looks?.[actor.characterId] === 'hologram' ? surface => drawHologramScanlines(surface, line.start + localTime, width, height) : null);
       }
       for (const emote of line.emotes ?? []) {
         const head = heads.get(emote.characterId);
@@ -1858,10 +1867,12 @@ export class CanvasStageRenderer {
         else if (!customFilter) drawScreenFilterOverlay(target, line.screenFilter, width, height, localTime);
       } else { this.scratchDepth--; await this.withEffects(line.sceneGraph?.worldEffects, drawWorld, line, localTime); }
     } else await this.withEffects(line.sceneGraph?.worldEffects, drawWorld, line, localTime);
+    this.drawHeldScreenFx(line, localTime);
     await this.drawCustomObjects(line, 'screen', localTime);
     await this.drawStageLayers(false, line.start + localTime);
 
-    if (!this.hideDialogue && !(line.state.cg && line.state.cgPresentation?.hideTextbox)) {
+    if (line.monologue && (line.type === 'dialogue' || line.type === 'narration') && !this.hideDialogue) this.drawMonologueText(line, localTime);
+    else if (!this.hideDialogue && !(line.state.cg && line.state.cgPresentation?.hideTextbox)) {
       const presentationType = line.type === 'dice' ? ['system:dice','screen.presentation'] as const
         : line.type === 'wheel' ? ['system:wheel','screen.presentation'] as const
         : line.type === 'hitpoint' ? ['system:hitpoint','screen.presentation'] as const
@@ -1997,8 +2008,40 @@ export class CanvasStageRenderer {
     try { await this.withEffects(line.sceneGraph?.outputEffects, () => this.renderLineContent(index, localTime), line, localTime); }
     finally { if (shake) this.ctx.restore(); }
     if (line.card) drawChapterCard(this.ctx, line.card, localTime, width, height);
+    for (const caption of line.locations ?? []) drawLocationCaption(this.ctx, caption, localTime - caption.offset, width, height);
     this.drawPluginLayer('top', line, localTime, {});
     if (line.flash) this.drawFlash(line.flash, localTime);
+  }
+
+  /** Weather, a held colour veil and the monologue dim, all above the world and below the text. */
+  private drawHeldScreenFx(line: PerformanceLine, localTime: number): void {
+    const { width, height } = this.canvas, time = line.start + localTime;
+    if (line.weather) drawWeather(this.ctx, line.weather, time, width, height);
+    if (line.blocker) {
+      const veil = blockerAt(line.blocker, time);
+      if (veil.alpha > 0) { this.ctx.save(); this.ctx.globalAlpha = veil.alpha; this.ctx.fillStyle = veil.color; this.ctx.fillRect(0, 0, width, height); this.ctx.restore(); }
+    }
+    if (line.monologue) { this.ctx.save(); this.ctx.fillStyle = 'rgba(4,5,9,.8)'; this.ctx.fillRect(0, 0, width, height); this.ctx.restore(); }
+  }
+
+  /** Monologue mode: large centred text, the speaker's name small underneath, no textbox. */
+  private drawMonologueText(line: PerformanceLine, localTime: number): void {
+    const { width, height } = this.canvas;
+    const alpha = clamp(localTime / 0.3, 0, 1);
+    if (alpha <= 0) return;
+    this.ctx.save();
+    this.ctx.globalAlpha = alpha;
+    this.ctx.fillStyle = '#f4f2f8';
+    this.ctx.shadowColor = 'rgba(0,0,0,.6)'; this.ctx.shadowBlur = 12;
+    const baseSize = Math.round(width * 0.03), maxWidth = width * 0.68, maxHeight = height * 0.42;
+    this.drawTagged(line, revealText(line, localTime), localTime, width / 2, height * 0.32, maxWidth, maxHeight, baseSize, Math.round(baseSize * 0.6), 1.65, 'center', '500');
+    if (line.type === 'dialogue' && line.speakerName) {
+      this.ctx.shadowBlur = 0; this.ctx.globalAlpha = alpha * 0.75;
+      this.ctx.font = `500 ${Math.round(width * 0.018)}px ${this.textFamily}`; this.ctx.textAlign = 'center'; this.ctx.textBaseline = 'middle';
+      this.ctx.fillStyle = this.character(line.speakerId)?.color || '#c9c4dc';
+      this.ctx.fillText(`—— ${line.speakerName}`, width / 2, height * 0.76);
+    }
+    this.ctx.restore();
   }
 
   private drawFlash(flash: { color: string; duration: number }, localTime: number): void {

@@ -991,6 +991,11 @@ function directorTemplate(kind){
   if(kind==='filter')return '/filter 回忆';
   if(kind==='card')return '/card 第一话 "副标题" 2.6';
   if(kind==='transition')return '/transition 圆开';
+  if(kind==='weather')return '/weather 雨 中';
+  if(kind==='blocker')return '/blocker 黑 1 0.8';
+  if(kind==='monologue')return '/monologue 开';
+  if(kind==='location')return '/location 地点名 "时间 / 副标题" 3.2';
+  if(kind==='look')return `/look ${quote(name)} 剪影`;
   return '/';
 }
 function insertDirectorCommand(kind,override){

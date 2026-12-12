@@ -6,7 +6,8 @@ import { normalizeStageMove } from './move-curves.js';
 import { lineMoodText, triggeredExpression } from './acting.js';
 import { estimateDuration } from './project.js';
 import { parseTextTags } from './text-tags.js';
-import type { CameraEffect, CameraTransform, CgPresentation, CustomObjectRuntimeState, DirectorBeat, DirectorBeatChange, MediaAsset, PerformanceDocument, PerformanceState, ReplayCharacter, ReplayDirectorCommand, ScreenShake, ScreenEmote, EmoteKind, ScreenFilterKind, ReplayLine, ReplayProject, SceneGraphSettings, SceneMaskSpec, StagePosition, StageTransform, TransitionEffect } from './types.js';
+import { blockerAt } from './blocker.js';
+import type { CameraEffect, CameraTransform, CgPresentation, CustomObjectRuntimeState, DirectorBeat, DirectorBeatChange, MediaAsset, PerformanceDocument, PerformanceState, ReplayCharacter, ReplayDirectorCommand, ScreenShake, ScreenEmote, EmoteKind, ScreenFilterKind, ScreenWeather, ScreenBlocker, WeatherKind, PortraitLook, ReplayLine, ReplayProject, SceneGraphSettings, SceneMaskSpec, StagePosition, StageTransform, TransitionEffect } from './types.js';
 import { resolveCachedSpeech } from '../speech/policy.js';
 import { resolvePunctuationPauseTiming, resolveSpeechPauseScale, speechPauseExtraSeconds } from '../speech/pause.js';
 import { normalizePuppetRig } from '../puppet/rig.js';
@@ -416,6 +417,10 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
   const lines: PerformanceDocument['lines'] = [];
   let cursor = 0;
   let currentFilter: ScreenFilterKind | null = null;
+  let currentWeather: ScreenWeather | null = null;
+  let currentBlocker: ScreenBlocker | null = null;
+  let monologue = false;
+  let currentLooks: Record<string, PortraitLook> = {};
   let explicitPositions: Record<string, StagePosition> = {};
   // Once a row uses enter/exit, state.roster owns the stage (it may legitimately be empty).
   let explicitStage = false;
@@ -614,6 +619,7 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
     const commandDuration = line.command?.kind === 'wait' ? Math.max(0, Number(line.command.duration) || 0)
       : line.command?.kind === 'flash' ? Math.max(0.01, Number(line.command.duration) || 0.5)
       : line.command?.kind === 'card' ? Math.max(0.01, Number(line.command.duration) || 2.6)
+      : line.command?.kind === 'blocker' ? Math.max(0, Number(line.command.duration ?? 0.6))
       : line.command?.kind === 'plugin' && line.command.blocking ? Math.max(0.01, Number(line.command.duration) || 1.5)
       : line.command?.kind === 'motion' ? Math.max(0.01, Number(line.command.duration) || 0.5)
       : line.command?.kind === 'camera' ? Math.max(0.2, line.duration ?? 0.5)
@@ -622,10 +628,29 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
       : 0;
     const voiceHold = Math.max(0, Number(line.audioMix?.preRoll) || 0) + Math.max(0, Number(line.audioMix?.postRoll) || 0) + Math.max(0, Number(line.audioMix?.voiceOffset) || 0);
     const duration = line.type === 'command'
-      ? (parallelCommand && line.command?.kind !== 'wait' && line.command?.kind !== 'flash' && line.command?.kind !== 'card' && !(line.command?.kind === 'plugin' && line.command.blocking) ? 0 : Math.max(0, line.duration ?? commandDuration))
+      ? (parallelCommand && line.command?.kind !== 'wait' && line.command?.kind !== 'flash' && line.command?.kind !== 'card' && line.command?.kind !== 'blocker' && !(line.command?.kind === 'plugin' && line.command.blocking) ? 0 : Math.max(0, line.duration ?? commandDuration))
       : Math.max(0.2, line.duration ?? (Number.isFinite(voiceDuration) && voiceDuration > 0 ? voiceDuration + voiceHold : estimateDuration(tagged.plain) + pauseExtra));
     const start = cursor;
     const end = start + duration;
+    if (line.type === 'command' && line.command) {
+      const command = line.command;
+      if (command.kind === 'weather') {
+        const [kind = 'none', intensity = '0.7'] = String(command.value ?? 'none').split(' ');
+        currentWeather = kind === 'none' ? null : { kind: kind as WeatherKind, intensity: Math.max(0.05, Math.min(1, Number(intensity) || 0.7)), since: currentWeather?.kind === kind ? currentWeather.since : start };
+      } else if (command.kind === 'blocker') {
+        const [color = 'none', alpha = '0'] = String(command.value ?? 'none').split(' ');
+        const before = currentBlocker ? blockerAt(currentBlocker, start) : { color: '#000000', alpha: 0 };
+        const target = color === 'none' ? { color: before.color, alpha: 0 } : { color, alpha: Math.max(0, Math.min(1, Number(alpha))) };
+        currentBlocker = { fromColor: before.color, fromAlpha: before.alpha, color: target.color, alpha: target.alpha, at: start, fade: Math.max(0, duration) };
+      } else if (command.kind === 'monologue') monologue = command.value !== 'off';
+      else if (command.kind === 'look' && command.characterId) {
+        currentLooks = { ...currentLooks };
+        if (!command.value || command.value === 'none') delete currentLooks[command.characterId];
+        else currentLooks[command.characterId] = command.value as PortraitLook;
+      }
+    }
+    // A fully faded-out veil is dropped so later lines carry nothing.
+    if (currentBlocker && currentBlocker.alpha <= 0 && start >= currentBlocker.at + currentBlocker.fade) currentBlocker = null;
     const performanceSpeakerId = commandMotion?.characterId ?? line.speakerId;
     const performanceSpeaker = chars.get(performanceSpeakerId) ?? speaker;
     const performanceStage = roster.map(id => ({
@@ -688,6 +713,11 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
       ...(tagged.ranges.length ? { textTags: tagged.ranges } : {}),
       ...(blip ? { textBlip: { ...blip } } : {}),
       screenFilter: currentFilter,
+      ...(currentWeather ? { weather: { ...currentWeather } } : {}),
+      ...(currentBlocker ? { blocker: { ...currentBlocker } } : {}),
+      ...(monologue ? { monologue: true } : {}),
+      ...(Object.keys(currentLooks).length ? { looks: { ...currentLooks } } : {}),
+      ...(line.type === 'command' && line.command?.kind === 'location' ? { locationEvent: { title: line.command.value ?? '', subtitle: line.command.target ?? '', duration: Math.max(0.01, Number(line.command.duration) || 3.2), offset: 0 } } : {}),
       ...(() => { const move = line.stageMove !== undefined ? normalizeStageMove(line.stageMove) : normalizeStageMove(project.settings.stageMoveDefault); return move?.mode === 'move' ? { stageMove: move } : {}; })(),
       ...(line.type === 'command' && line.command?.kind === 'move' && line.command.characterId && line.command.move?.mode === 'move' ? { stageMoveEvent: { characterId: line.command.characterId, move: normalizeStageMove(line.command.move)! } } : {}),
       ...(line.type === 'command' && line.command?.kind === 'emote' && line.command.characterId ? { emoteEvent: emoteFromCommand(line.command) } : {}),
@@ -751,6 +781,17 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
     const target = lines.slice(i + 1).find(line => line.duration > 0);
     if (target) target.actorMoves = { ...(target.actorMoves ?? {}), [event.characterId]: event.move };
   });
+
+  // A place caption stays up across the following lines without pausing the script.
+  for (const source of lines) {
+    const caption = source.locationEvent;
+    if (!caption) continue;
+    const from = source.start, until = source.start + caption.duration;
+    for (const target of lines) {
+      if (target.end <= from || target.start >= until) continue;
+      (target.locations ??= []).push({ ...caption, offset: from - target.start });
+    }
+  }
 
   // An emote stays up across the following lines like a shake does.
   for (const source of lines) {
@@ -850,3 +891,4 @@ function resolveLinePuppet(
   }
   return { params, from };
 }
+
