@@ -1459,8 +1459,9 @@ $('#exportVoicePack').onclick=async()=>{
   const ids=new Set(targetLineIds()),lines=$('#voicePackScope').value==='selected'?project.lines.filter(line=>ids.has(line.id)):undefined;
   const button=$('#exportVoicePack');button.disabled=true;
   try{
-    const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,engine,skipStatuses:$('#voicePackSkipStale').checked?['text-changed','redo']:[],workspaceId:workspace?.id??null,onProgress:say});
-    if(result.cancelled){say('已取消');return}
+    const result=await exportVoicePack({project,lines,resolveAsset:id=>resolveAsset(id),format,folder,engine,skipStatuses:$('#voicePackSkipStale').checked?['text-changed','redo']:[],workspaceId:workspace?.id??null,onProgress:say,
+      confirmOverwrite:clash=>confirm(`这个文件夹里已经有另一个工程${clash.otherProject?`《${clash.otherProject}》`:''}的配音包，其中 ${clash.files.length} 个文件和这次导出的同名（比如 ${clash.files[0]}）。\n继续会用这个工程的配音替换它们（旧文件会先备份）。\n不想替换的话：换一个子文件夹，或者把台词 ID 前缀改成别的（比如 E2）。\n要继续导出吗？`)});
+    if(result.cancelled){say(result.clash?'已取消：那个文件夹里是另一个工程的配音包，什么都没改':'已取消');return}
     const counts=Object.entries(result.statuses).map(([key,count])=>`${VOICE_STATUS_LABELS[key]} ${count}`).join('、');
     const renpy=result.autoVoice?` Ren'Py 里加一行（比如放进 options.rpy）：${result.autoVoice}${result.withoutEngineId?`。注意：${result.withoutEngineId} 句的台词 ID 是 Replay Lab 自己编的（像 L0042），Ren'Py 不会自动播放它们；从 dialogue.tab 导入的句子才有 Ren'Py 的 identifier`:''}`:result.engine==='tyrano'?' 再用「其他导出格式 → TyranoScript」导出 .ks，配音句会用 [playse buf=1] 播放这些文件。':'';
     say(`${result.directory?`已导出到 ${result.directory}${result.folder?`（配音在 ${result.folder}/）`:''}：`:'已下载：'}${describeVoiceTally(result.tally)}。清单 voice-manifest.csv / .json 列了 ${result.entries.length} 句（${counts}）${result.skipped.length?`；没导出：${result.skipped.join('、')}`:''}。${renpy}`);

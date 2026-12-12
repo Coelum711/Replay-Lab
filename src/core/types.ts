@@ -1057,6 +1057,12 @@ export interface ReplayProject {
   /** Letters in front of the number (`L` → `L0042`, `E1_` → `E1_0042`); absent means `L`. */
   cueIdPrefix?: string;
   /**
+   * Which project these 台词 IDs belong to: L0001 here is another line than L0001 in another project.
+   * Written into voice-pack manifests so an export into a folder holding another project's pack can
+   * warn before replacing same-named files. Set once; copies of a project folder share it.
+   */
+  cueIdScope?: string;
+  /**
    * Import-time only: the line cueIds came from the source itself, so a re-import may match lines by
    * them. `true` for ID markers in a script; `'engine'` for an engine's own identifiers (Ren'Py's
    * dialogue.tab), which also replace a matched line's ID because the engine plays by them.

@@ -14,6 +14,12 @@ export async function openVoiceFolder(title, { workspaceId = null, desktop = glo
   return await call(desktop, { action: 'choose', title, workspaceId });
 }
 
+/** The voice-manifest.json already in an opened folder, parsed; null when there is none or it is unreadable. */
+export async function readVoiceManifest(folder, desktop = globalThis.replayDesktop) {
+  try { const text = await call(desktop, { action: 'read-manifest', token: folder.token }); return text ? JSON.parse(text) : null; }
+  catch { return null; }
+}
+
 /** Writes one recording `{ path, data }` into an opened folder and adds the outcome to `tally`. */
 export async function writeVoiceFile(folder, file, tally, desktop = globalThis.replayDesktop) {
   const result = await call(desktop, { action: 'write', token: folder.token, path: file.path, data: file.data });

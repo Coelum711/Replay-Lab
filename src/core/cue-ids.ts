@@ -109,7 +109,21 @@ export function ensureCueIds(project: ReplayProject): number {
     assigned += 1;
   }
   project.cueIdNext = next;
+  if (!project.cueIdScope && project.lines.length) project.cueIdScope = deriveCueIdScope(project);
   return assigned;
+}
+
+/**
+ * The scope comes from the project's own first line ids (random when the lines were created), so
+ * opening the same project file twice gives the same scope even before it is saved.
+ */
+function deriveCueIdScope(project: ReplayProject): string {
+  let hash = 2166136261;
+  for (const char of project.lines.slice(0, 16).map(line => line.id).join('\u0000')) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 16777619);
+  }
+  return `p${(hash >>> 0).toString(36)}`;
 }
 
 /** Finds the shown/voiced line with this ID (case-insensitive). */

@@ -188,9 +188,35 @@ export function voicePackJson(project: ReplayProject, entries: readonly VoicePac
     format: 'ReplayLabVoicePack',
     version: 1,
     project: project.title,
+    idScope: project.cueIdScope ?? null,
     exportedAt,
     audioFormat: options.format,
     folder: normalizeVoicePackFolder(options.folder),
     lines: entries.map(({ lineId: _lineId, ...entry }) => ({ ...entry, statusLabel: VOICE_STATUS_LABELS[entry.status] }))
   }, null, 2) + '\n';
+}
+
+export interface VoicePackClash {
+  /** Title of the project whose pack is already in the folder ('' if unknown). */
+  otherProject: string;
+  /** Files of this export that would replace that project's files. */
+  files: string[];
+}
+
+/**
+ * Another project's voice pack already in the picked folder, with files this export would replace
+ * (e.g. 第二话's L0001.ogg over 第一话's). Null when the folder holds this project's own pack, no
+ * pack, or nothing would be replaced. Manifests from before the ID scope fall back to the title.
+ */
+export function voicePackClash(project: ReplayProject, entries: readonly VoicePackEntry[], existing: unknown): VoicePackClash | null {
+  if (!existing || typeof existing !== 'object') return null;
+  const manifest = existing as { idScope?: unknown; project?: unknown; lines?: unknown };
+  const sameProject = typeof manifest.idScope === 'string' && manifest.idScope
+    ? manifest.idScope === project.cueIdScope
+    : String(manifest.project ?? '') === project.title;
+  if (sameProject) return null;
+  const theirs = new Set((Array.isArray(manifest.lines) ? manifest.lines : [])
+    .map(line => String((line as { file?: unknown })?.file ?? '').toLowerCase()).filter(Boolean));
+  const files = entries.filter(entry => entry.file && theirs.has(entry.file.toLowerCase())).map(entry => entry.file);
+  return files.length ? { otherProject: String(manifest.project ?? ''), files } : null;
 }
