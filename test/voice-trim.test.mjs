@@ -124,3 +124,28 @@ test('the reading panel shows the trim editor and stores edits on the line', asy
   line.audioAssetId = null; render();
   assert.equal(host.querySelector('[data-voice-trim]'), null);
 });
+
+test('the 朗读 card has its own trim editor that stays open or closed as last left', async () => {
+  const dom = new JSDOM('<div id="h"></div>', { url: 'http://localhost/' });
+  const saved = new Map();
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, String(value)) } });
+  const { renderVoiceTrimEditor } = await import('../web/line-take-panel.js?trim-card');
+  const p = project(), line = p.lines[0];
+  const host = dom.window.document.getElementById('h');
+  const trims = [];
+  const render = () => { host.replaceChildren(); renderVoiceTrimEditor(host, { line, active: p.assets[0], resolveAsset: async () => null, onTrim: label => trims.push(label) }); };
+  render();
+  const editor = host.querySelector('[data-voice-trim]');
+  assert.ok(editor.open, 'open the first time, so the waveform is in plain sight');
+  const endInput = editor.querySelector('[data-trim-end]');
+  endInput.value = '2.5'; endInput.dispatchEvent(new dom.window.Event('change'));
+  assert.equal(line.voiceTrim.end, 2.5);
+  assert.deepEqual(trims, ['剪切音频结尾']);
+  // Closing it is remembered, so the next line's card stays closed too.
+  editor.querySelector('summary').click();
+  assert.equal(saved.get('replaylab.voiceTrimOpen'), '0');
+  render();
+  const closed = host.querySelector('[data-voice-trim]');
+  assert.equal(closed.open, false);
+  assert.match(closed.querySelector('summary').textContent, /已剪/, 'the closed summary still says the take is trimmed');
+});

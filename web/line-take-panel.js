@@ -420,16 +420,30 @@ async function decodeTake(asset, resolveAsset) {
 let trimPreview = null;
 const trimOpen = new Set();
 function stopTrimPreview() { try { trimPreview?.source.stop(); } catch {} try { void trimPreview?.context.close(); } catch {} trimPreview = null; }
+// The 朗读 card's trim fold stays open or closed as the user last left it, from line to line. Open until they close it.
+const TRIM_OPEN_KEY = 'replaylab.voiceTrimOpen';
+const trimOpenByDefault = () => { try { return localStorage.getItem(TRIM_OPEN_KEY) !== '0'; } catch { return true; } };
+
+/** The trim editor on its own, for the 朗读 card in the bottom workbench, so trimming doesn't need the detail panel. */
+export function renderVoiceTrimEditor(host, { line, active, resolveAsset, onTrim }) {
+  const element = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  const state = element('small');
+  const show = (text, kind = '') => { state.className = `status ${kind}`; state.textContent = text; };
+  renderTrimEditor(host, { element, line, active, resolveAsset, show, onTrim, rememberOpen: true });
+  host.append(state);
+}
 
 /** Waveform with draggable in/out points. Nothing is rewritten: the cut points live on the line. */
-function renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim }) {
+function renderTrimEditor(card, { element, line, active, resolveAsset, show, onTrim, rememberOpen = false }) {
   const details = element('details');
   details.dataset.voiceTrim = '1';
   const fileLength = Number(active.metadata?.duration) || 0;
   const stored = resolveVoiceTrim(line, fileLength || null, active);
-  details.open = !!stored || trimOpen.has(line.id);
+  details.open = rememberOpen ? trimOpenByDefault() : !!stored || trimOpen.has(line.id);
   const fmt = n => `${Number(n).toFixed(2)} 秒`;
-  details.append(element('summary', { textContent: stored ? `剪切音频 · 已剪，保留 ${fmt(stored.length ?? 0)}` : '剪切音频（去掉开头/结尾多余的声音）' }));
+  const summary = element('summary', { textContent: stored ? `剪切音频 · 已剪，保留 ${fmt(stored.length ?? 0)}` : '剪切音频（去掉开头/结尾多余的声音）' });
+  if (rememberOpen) summary.addEventListener('click', () => { try { localStorage.setItem(TRIM_OPEN_KEY, details.open ? '0' : '1'); } catch {} });
+  details.append(summary);
   const box = element('div', { className: 'stack' });
   const canvas = element('canvas', { width: 600, height: 72 });
   canvas.dataset.trimWave = '1';
@@ -538,7 +552,11 @@ function renderTrimEditor(card, { element, line, active, resolveAsset, show, onT
   details.append(box);
   card.append(details);
   sync();
-  const loadWave = () => { if (!take) load().catch(error => { info.textContent = `波形读取失败：${error?.message || error}`; }); };
+  let loading = null;
+  const loadWave = () => {
+    if (take || loading) return;
+    loading = load().catch(error => { info.textContent = `波形读取失败：${error?.message || error}`; }).finally(() => { loading = null; });
+  };
   if (details.open) loadWave();
   details.addEventListener('toggle', () => { if (details.open) { trimOpen.add(line.id); loadWave(); } else trimOpen.delete(line.id); });
 }
