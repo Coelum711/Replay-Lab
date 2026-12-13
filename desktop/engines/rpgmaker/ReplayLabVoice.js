@@ -121,13 +121,27 @@
     else voice.stop();
   }
 
+  /**
+   * MV's WebAudio retries a file that fails to load and, when it keeps failing, shows the load
+   * error and stops the game (ResourceHandler). A voice is not worth that: while ours is made,
+   * its loader just gives up. MZ has no ResourceHandler and never stops for a WebAudio of its own.
+   */
+  function withoutRetry(make) {
+    if (typeof ResourceHandler === 'undefined' || typeof ResourceHandler.createLoader !== 'function') return make();
+    var createLoader = ResourceHandler.createLoader;
+    ResourceHandler.createLoader = function (url, retry, resign) {
+      return function () { if (typeof resign === 'function') resign(); };
+    };
+    try { return make(); } finally { ResourceHandler.createLoader = createLoader; }
+  }
+
   function play(id) {
     stop();
     if (typeof id !== 'string' || !ID.test(id) || id.charAt(id.length - 1) === '.') return;
     // A WebAudio of our own: AudioManager does not watch it, so a missing file stays silent
     // instead of stopping the game with a load error. The core adds the extension of
     // encrypted audio itself.
-    var voice = new WebAudio('audio/voice/' + id + '.ogg');
+    var voice = withoutRetry(function () { return new WebAudio('audio/voice/' + id + '.ogg'); });
     voice.volume = (ConfigManager.voiceVolume * baseVolume) / 10000;
     voice.play(false, 0);
     current = voice;

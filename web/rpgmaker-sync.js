@@ -7,19 +7,30 @@
  * Last, the playback plugin js/plugins/ReplayLabVoice.js is put in or updated; turning it on in
  * RPG Maker's 插件管理 is left to the author.
  */
-import { applyRpgMakerMarkers, cueIdKey, desktopResult, planRpgMakerSync, rpgMakerMarkerEdits, scanRpgMakerProject, voicePackEntries } from '../dist/index.js';
-import { closeVoiceFolder, describeVoiceTally } from './voice-folder.js';
+import { applyRpgMakerMarkers, cueIdKey, desktopResult, planRpgMakerSync, rpgMakerMarkerEdits, scanRpgMakerProject, voicePackClash, voicePackEntries } from '../dist/index.js';
+import { closeVoiceFolder, describeVoiceTally, listVoiceFiles, readVoiceManifest } from './voice-folder.js';
 import { RPGMAKER_VOICE_FOLDER, exportVoicePack } from './voice-pack-export.js';
 
 const call = (desktop, request) => desktopResult(desktop.rpgMaker(request));
 
 export const RPGMAKER_SYNC_LABELS = { id: '按 ID', text: '按文字', context: '按前后句', taken: '已标着别的 ID', ambiguous: '分不清', missing: '没找到' };
 
-/** IDs (cueIdKey) of the found lines that will have a voice in audio/voice/ once exported. */
-function expectedVoices(project, plan, skipStatuses) {
+/**
+ * IDs (cueIdKey) of the found lines that will have a voice in audio/voice/ once exported: the ones
+ * exported now, and the ones whose file is there already (a line left out as 待重录 keeps playing
+ * its old take rather than going silent).
+ */
+function expectedVoices(project, plan, skipStatuses, present) {
   const found = new Set(plan.rows.filter(row => row.block).map(row => row.lineId));
   const entries = voicePackEntries(project, { format: 'ogg', folder: RPGMAKER_VOICE_FOLDER }, project.lines.filter(line => found.has(line.id)));
-  return new Set(entries.filter(entry => entry.file && !skipStatuses.includes(entry.status)).map(entry => cueIdKey(entry.id)));
+  return new Set([...entries.filter(entry => entry.file && !skipStatuses.includes(entry.status)).map(entry => cueIdKey(entry.id)), ...present]);
+}
+
+/** IDs (cueIdKey) of the .ogg files now in the game's audio/voice/. */
+async function presentVoices(opened, desktop) {
+  if (!opened.voice) return new Set();
+  const names = (await listVoiceFiles(opened.voice, RPGMAKER_VOICE_FOLDER, desktop)).map(file => file.name);
+  return new Set(names.filter(name => /\.ogg$/i.test(name)).map(name => cueIdKey(name.slice(0, -4))));
 }
 
 /**
@@ -35,7 +46,12 @@ export async function prepareRpgMakerSync({ project, lines, skipStatuses = [], w
     const data = files.map(file => ({ path: `data/${file.name}`, text: file.text }));
     const plan = planRpgMakerSync(project, scanRpgMakerProject(data), lines);
     const plugin = await call(desktop, { action: 'plugin-status', token: opened.token });
-    return { opened, files, data, plan, plugin, project, skipStatuses, voiced: expectedVoices(project, plan, skipStatuses) };
+    const present = await presentVoices(opened, desktop);
+    // Another project's voice pack in the game (its voice-manifest.json): told in the preview already.
+    const manifest = opened.voice ? await readVoiceManifest(opened.voice, desktop) : null;
+    // Every ID counts, voiced or not yet: a line voiced later would take the other project's file.
+    const clash = voicePackClash(project, project.lines.filter(line => line.cueId).map(line => ({ file: `${RPGMAKER_VOICE_FOLDER}/${line.cueId}.ogg` })), manifest);
+    return { opened, files, data, plan, plugin, project, skipStatuses, clash, voiced: expectedVoices(project, plan, skipStatuses, present) };
   } catch (error) {
     await closeRpgMakerSync({ opened }, desktop);
     throw error;
@@ -63,6 +79,12 @@ export function describeRpgMakerPlan(pending, { replaceTaken = false } = {}) {
   const how = ['id', 'text', 'context'].map(status => count(rows, status) && `${RPGMAKER_SYNC_LABELS[status]} ${count(rows, status)}`).filter(Boolean);
   const title = plan.title ? `《${plan.title}》` : '这个 RPG Maker 工程';
   const paragraphs = [];
+  const suspect = plan.suspect?.length ?? 0, clash = pending.clash;
+  if (suspect || clash) {
+    const other = clash?.otherProject ? `另一个 Replay Lab 工程《${clash.otherProject}》` : '另一个 Replay Lab 工程';
+    const why = [clash && `${RPGMAKER_VOICE_FOLDER}/ 里有它的配音，和这里的台词 ID 同名（比如 ${clash.files[0]}）`, suspect && `${suspect} 处标记的 ID 和这里一样、文字却对不上`].filter(Boolean).join('；');
+    paragraphs.push(`这个游戏里好像还有${other}写回的台词：${why}。两个工程用同一个台词 ID 前缀的话，配音文件会互相盖掉。先在「台词 ID 前缀」给这个工程换一个（比如 E2），再写回。${suspect ? '对不上的标记这次不按 ID 认，也不会改。' : ''}`);
+  }
   const change = [inserted && `加标记 ${inserted} 句`, updated && `改标记 ${updated} 句`].filter(Boolean).join('、');
   const ready = found - edits.length;
   paragraphs.push(found
@@ -109,12 +131,15 @@ export async function writeRpgMakerSync({ pending, resolveAsset, replaceTaken = 
   try {
     const found = new Set(plan.rows.filter(row => row.block && (row.status !== 'taken' || replaceTaken)).map(row => row.lineId));
     const lines = project.lines.filter(line => found.has(line.id));
+    // Listed before the export, which closes the voice folder when it is done.
+    const present = await presentVoices(opened, desktop);
     let voices = null;
     if (lines.length) {
       voices = await exportVoicePack({ project, lines, resolveAsset, engine: 'rpgmaker', format: 'ogg', skipStatuses: pending.skipStatuses, target: opened.voice, onProgress, confirmOverwrite });
       if (voices.cancelled) return { cancelled: true, clash: voices.clash };
     }
-    const voiced = new Set((voices?.entries ?? []).filter(entry => entry.file).map(entry => cueIdKey(entry.id)));
+    // Exported now, or already there from an earlier write-back (left out this time, e.g. as 待重录).
+    const voiced = new Set([...(voices?.entries ?? []).filter(entry => entry.file).map(entry => cueIdKey(entry.id)), ...present]);
     const edits = rpgMakerMarkerEdits(plan, voiced, { replaceTaken });
     const changes = applyRpgMakerMarkers(pending.data, edits);
     let written = { written: [], backup: null, backupIn: null };

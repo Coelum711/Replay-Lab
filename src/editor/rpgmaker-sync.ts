@@ -45,6 +45,12 @@ export interface RpgMakerSyncPlan {
   rows: RpgMakerSyncRow[];
   /** Marked 显示文字 whose ID is not a line of this project; they are left as they are. */
   stale: RpgMakerBlock[];
+  /**
+   * Marked with an ID of this project, but holding other words while this line's words are in
+   * another 显示文字: most likely marked by another Replay Lab project that numbers from L0001 too.
+   * They are not taken by ID (the line is looked for by its words instead) and are left as they are.
+   */
+  suspect: RpgMakerBlock[];
   /** 显示文字 in the read places that no line of the project matched. */
   unmatched: number;
   /** All 显示文字 read. */
@@ -92,14 +98,19 @@ export function planRpgMakerSync(project: ReplayProject, scan: RpgMakerScan, lin
   const pair = (i: number, b: number, kind: RpgMakerSyncMatch) => { blockOf[i] = b; lineOf[b] = i; how[i] = kind; };
 
   // 1. By the marker. The first 显示文字 with an ID owns it; a later one is a copy (a copied event).
+  // A marker on other words while the line's own words are in another 显示文字 is not trusted: two
+  // Replay Lab projects in one game both number from L0001 (see `suspect`).
   const owned = new Set<string>();
-  const foreign = new Set<number>();
+  const foreign = new Set<number>(), suspect = new Set<number>();
+  const blocksWithWords = groupBy(blocks.map((_, b) => b), b => words[b]!);
   blocks.forEach((block, b) => {
     const marker = block.marker;
     if (!marker) return;
     const key = isValidCueId(marker.id) ? cueIdKey(marker.id) : null;
     const i = key === null ? undefined : byKey.get(key);
     if (i === undefined) { foreign.add(b); return; }
+    const own = items[i]!.words;
+    if (own && words[b] !== own && blocksWithWords.has(own)) { foreign.add(b); suspect.add(b); return; }
     if (owned.has(key!)) return;
     owned.add(key!);
     pair(i, b, 'id');
@@ -164,6 +175,7 @@ export function planRpgMakerSync(project: ReplayProject, scan: RpgMakerScan, lin
   return {
     rows,
     stale: [...foreign].filter(b => lineOf[b] < 0).map(b => blocks[b]!),
+    suspect: [...suspect].map(b => blocks[b]!),
     unmatched: blocks.filter((_, b) => lineOf[b] < 0 && !foreign.has(b)).length,
     blocks: blocks.length,
     title: scan.title,

@@ -20,6 +20,12 @@ export async function readVoiceManifest(folder, desktop = globalThis.replayDeskt
   catch { return null; }
 }
 
+/** `{ name, size }` of the audio files directly in a sub-folder of an opened folder; [] when there are none or it cannot be read. */
+export async function listVoiceFiles(folder, sub = '', desktop = globalThis.replayDesktop) {
+  try { const list = await call(desktop, { action: 'list', token: folder.token, folder: sub }); return Array.isArray(list) ? list.map(item => ({ name: String(item.name), size: Number(item.size) })) : []; }
+  catch { return []; }
+}
+
 /** Writes one recording `{ path, data }` into an opened folder and adds the outcome to `tally`. */
 export async function writeVoiceFile(folder, file, tally, desktop = globalThis.replayDesktop) {
   const result = await call(desktop, { action: 'write', token: folder.token, path: file.path, data: file.data });

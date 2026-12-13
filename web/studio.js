@@ -1455,7 +1455,7 @@ $('#createStarterPlugin').onclick=async()=>{if(!workspace){$('#pluginStatus').te
 async function exportForRpgMaker(lines,status){
   if(!project||!lines.length)return;const say=text=>{if(status)status.textContent=text};
   if(ensureCueIds(project))scheduleSave('补台词 ID','cue-ids');
-  try{const result=await exportLinesForRpgMaker({project,lines,resolveAsset:id=>resolveAsset(id),onProgress:say,workspaceId:workspace?.id??null});
+  try{const result=await exportLinesForRpgMaker({project,lines,resolveAsset:id=>resolveAsset(id),onProgress:say,workspaceId:workspace?.id??null,confirmOverwrite:({files})=>confirm(`这个文件夹里已经有 ${files.length} 个同名、内容不同的配音（比如 ${files[0]}）。\n可能是这句以前的配音，也可能是别的工程的（几个工程都从 L0001 编号）。继续会替换它们，旧文件会先备份。\n是别的工程的话：先把这个工程的台词 ID 前缀改成别的（比如 E2）。\n要继续导出吗？`)});
     if(result.cancelled){say('已取消');return}
     say(result.written.length?`${result.directory?`已导出到 ${result.directory}：`:'已下载：'}${describeVoiceTally(result.tally)}（文件名是台词 ID，例如 ${result.written[0]}）${result.skipped.length?`；跳过：${result.skipped.join('、')}`:''}`:`没有可导出的配音：${result.skipped.join('、')}`)}
   catch(error){say(`导出失败：${error?.message||error}`)}

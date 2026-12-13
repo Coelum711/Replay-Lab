@@ -49,7 +49,7 @@ function voicedRowFlags(rows: readonly string[]): boolean[] {
 /**
  * parseStoryScript plus ID markers: each marked row's line gets that cueId, and the project is
  * flagged `cueIdsFromSource` so a re-import can find lines by them. When the same ID is on two
- * rows (a copied row), only the first keeps it. Unmarked rows get no ID here; the project gives
+ * rows (a copied row), neither keeps it: a re-import finds them by their words. Unmarked rows get no ID here; the project gives
  * them fresh ones when it is normalized or re-imported.
  */
 export function parseStoryScriptWithCueIds(input: string, title?: string): ReplayProject {
@@ -64,14 +64,18 @@ export function parseStoryScriptWithCueIds(input: string, title?: string): Repla
   // If the per-row reading ever disagreed with the real parse, attaching IDs could shift them onto
   // the wrong lines; dropping them is the safe failure (the lines just get fresh IDs).
   if (rowIndexes.length !== voicedLines.length) return project;
-  const seen = new Set<string>();
+  // A copied row carries the same ID, and either copy may be the one edited afterwards: an ID on
+  // two rows says nothing about which is the line, so neither keeps it and both are found by text.
+  const uses = new Map<string, number>();
+  for (const rowIndex of rowIndexes) { const id = markers[rowIndex]; if (id) uses.set(cueIdKey(id), (uses.get(cueIdKey(id)) ?? 0) + 1); }
+  let kept = 0;
   rowIndexes.forEach((rowIndex, k) => {
     const id = markers[rowIndex];
-    if (!id || seen.has(cueIdKey(id))) return;
-    seen.add(cueIdKey(id));
+    if (!id || uses.get(cueIdKey(id))! > 1) return;
     voicedLines[k]!.cueId = id;
+    kept += 1;
   });
-  if (seen.size) project.cueIdsFromSource = true;
+  if (kept) project.cueIdsFromSource = true;
   return project;
 }
 

@@ -23,8 +23,9 @@ const READABLE=/^(System|Actors|MapInfos|CommonEvents|Troops|Map\d{3,})\.json$/i
 const WRITABLE=/^(CommonEvents|Troops|Map\d{3,})\.json$/i;
 const MAX_FILE=64*1024*1024,MAX_TOTAL=512*1024*1024;
 const sha256=data=>createHash('sha256').update(data).digest('hex');
+// Trimmed like the scanner (src/importers/rpgmaker.ts) and the plugin do, so `<voice:L0002> ` counts too.
 const MARKER=/^<(voice|line):[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}>$/;
-const isMarker=item=>!!item&&typeof item==='object'&&item.code===108&&Array.isArray(item.parameters)&&item.parameters.length===1&&MARKER.test(String(item.parameters[0]));
+const isMarker=item=>!!item&&typeof item==='object'&&item.code===108&&Array.isArray(item.parameters)&&item.parameters.length===1&&MARKER.test(String(item.parameters[0]).trim());
 
 /**
  * True when two parsed data files differ only in Replay Lab's marker comments (`<voice:ID>` /

@@ -72,3 +72,15 @@ test('backups go into the open project folder; an unknown project id falls back 
   assert.equal(stray.backupIn,'folder');
   assert.match((await packs.write(stray.token,'voice/L0001.ogg',new Uint8Array([3]))).backup,/^\.replaylab-backup\//);
 });
+
+test('a folder opened `within` a sub-folder (RPG Maker: audio/voice) takes recordings only there',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'replay-voice-within-')),packs=new VoicePackFolders(),{token}=await packs.open(root,{within:'audio/voice'});
+  t.after(async()=>{packs.dispose();await fs.rm(root,{recursive:true,force:true});});
+  assert.equal((await packs.write(token,'audio/voice/L0001.ogg',new Uint8Array([1]))).status,'created');
+  assert.equal((await packs.write(token,'voice-manifest.json','{}')).status,'created','the manifests still go at the top');
+  for(const bad of ['audio/bgm/L0001.ogg','audio/se/L0001.ogg','L0001.ogg','audio/voice/sub/L0001.ogg'])
+    await assert.rejects(packs.write(token,bad,new Uint8Array([2])),/配音只能写进 audio\/voice/,bad);
+  assert.deepEqual((await packs.list(token,'audio/voice')).map(file=>file.name),['L0001.ogg']);
+  await assert.rejects(packs.list(token,'audio/bgm'),/只能看 audio\/voice/);
+  await assert.rejects(fs.access(path.join(root,'audio/bgm')));
+});

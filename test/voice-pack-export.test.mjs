@@ -32,6 +32,7 @@ async function installDesktop(t, { workspaces = null } = {}) {
   const run = request => {
     if (request.action === 'choose') return packs.open(root, { workspaceId: request.workspaceId });
     if (request.action === 'write') return packs.write(request.token, request.path, request.data);
+    if (request.action === 'list') return packs.list(request.token, request.folder);
     if (request.action === 'close') return packs.close(request.token);
     throw new Error(request.action);
   };
@@ -153,8 +154,18 @@ test('RPG Maker export writes L0001.ogg into audio/se and updates it in place', 
   assert.deepEqual(first.written, ['L0001.ogg', 'L0002.ogg']);
   assert.deepEqual(first.skipped, ['第 3 行没有配音']);
   assert.deepEqual((await fs.readdir(root)).sort(), ['L0001.ogg', 'L0002.ogg'], 'no manifest in the SE folder');
-  const again = await exportLinesForRpgMaker({ project: p, lines: p.lines, resolveAsset });
+  const asked = [];
+  const confirmOverwrite = clash => { asked.push(clash.files); return false; };
+  const again = await exportLinesForRpgMaker({ project: p, lines: p.lines, resolveAsset, confirmOverwrite });
   assert.equal(again.tally.unchanged, 2);
+  assert.deepEqual(asked, [], 'the same takes again: nothing to ask');
+
+  // Another project's L0001.ogg (or an older take) is in the folder: asked first, and a no writes nothing.
+  await fs.writeFile(path.join(root, 'L0001.ogg'), 'someone else');
+  const refused = await exportLinesForRpgMaker({ project: p, lines: p.lines, resolveAsset, confirmOverwrite });
+  assert.deepEqual(asked, [['L0001.ogg']]);
+  assert.equal(refused.cancelled, true);
+  assert.equal(await fs.readFile(path.join(root, 'L0001.ogg'), 'utf8'), 'someone else');
 });
 
 test('voice packs carry 剪切音频 cut points when this build has them', { skip: typeof core.resolveVoiceTrim !== 'function' && 'needs the audio-trim change' }, async t => {
