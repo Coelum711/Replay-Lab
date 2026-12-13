@@ -1620,7 +1620,7 @@ export class CanvasStageRenderer {
     else { x = L.marginX * k; w = width - x * 2; h = L.height * k; y = height - h - L.bottom * k; }
     const explicit = skin.layout ?? {};
     let textColor = L.textColor, nameColor = L.nameColor;
-    if (winImg) { if (!explicit.textColor) textColor = rpgTextColor(winImg, 0); if (!explicit.nameColor) nameColor = L.nameTint ? readableOn(accent) : textColor; }
+    if (winImg) { if (!explicit.textColor) textColor = rpgTextColor(winImg, 0); if (!explicit.nameColor) nameColor = L.nameTint ? '#ffffff' : textColor; }
     const family = L.fontFamily ? `"${L.fontFamily.replace(/"/g, '')}", system-ui` : 'system-ui';
     ctx.save();
     ctx.globalAlpha *= L.opacity;
@@ -2019,14 +2019,6 @@ export class CanvasStageRenderer {
     await this.renderLine(located.index, located.localTime);
     return { index: located.index, localTime: located.localTime };
   }
-}
-
-/** White or near-black text, whichever reads better on a `#rrggbb` fill (a light name tag gets dark text). */
-function readableOn(hex: string): string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex); if (!m) return '#ffffff';
-  const n = parseInt(m[1]!, 16), lin = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-  const lum = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return (lum + 0.05) / 0.05 > 1.05 / (lum + 0.05) ? '#1b1b22' : '#ffffff';
 }
 
 /** `#rrggbb` + alpha → rgba(). */
