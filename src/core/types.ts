@@ -59,6 +59,18 @@ export interface AudioLineMix {
   postRoll?: number;
 }
 
+/** Non-destructive cut points on a line's bound voice take (seconds into the file). */
+export interface VoiceTrim {
+  /** Playback starts here. */
+  start?: number;
+  /** Playback stops here; null/undefined = natural end of the file. */
+  end?: number | null;
+  /** Fade at the cut end, seconds (default 0.06) so the cut never clicks. */
+  fadeOut?: number;
+  /** contentRevision of the take these points were set on; another take ignores them. */
+  revision?: string;
+}
+
 export interface AudioDuckingSettings {
   enabled: boolean;
   /** Gain multiplier applied to BGM while voice is active. */
@@ -967,6 +979,8 @@ export interface ReplayLine {
   sfxAssetId?: string | null;
   /** Per-line voice/SFX timing and mix overrides. */
   audioMix?: AudioLineMix;
+  /** Cut points for the bound voice take (e.g. drop a trailing AI breath). Cleared when a new take is made. */
+  voiceTrim?: VoiceTrim | null;
   /** Structured RplGen-style dice animation data. */
   diceRolls?: DiceRoll[];
   /** Structured RplGen-style HP animation data. */
@@ -1139,6 +1153,8 @@ export interface PerformanceLine {
   audioMix: AudioLineMix;
   /** True when the author fixed this row's length, so its voice must not run past line end. */
   voiceClip?: boolean;
+  /** Resolved cut points for the bound voice (only when the take is trimmed). */
+  voiceTrim?: import('./voice-trim.js').ResolvedVoiceTrim | null;
   bgmFadeSeconds?: number | null;
 }
 

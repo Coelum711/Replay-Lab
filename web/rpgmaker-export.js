@@ -3,6 +3,7 @@
  * with names that are easy to pick out in the "Play SE" list.
  */
 import { createOggEncoder } from './vendor/wasm-media-encoders/index.js';
+import { applyVoiceTrimToSamples, resolveVoiceTrim } from '../dist/core/voice-trim.js';
 
 /** `伊万_第20行_你听过潜鸟吗.ogg`: speaker, row and the first few words, safe on every OS. */
 export function rpgMakerFileName(speaker, lineNumber, text, words = 8) {
@@ -50,7 +51,11 @@ export async function exportLinesForRpgMaker({ project, lines, resolveAsset, onP
     const blob = typeof source === 'string' ? await (await fetch(source)).blob() : source;
     if (!blob) { skipped.push(`第 ${number} 行的音频读取失败`); continue; }
     const pcm = await decodeToPcm(blob);
-    const data = await encodeOggVorbis(pcm.channels, pcm.sampleRate);
+    // The cut points from 剪切音频 apply here too, so the game hears the same take as the replay.
+    const asset = project.assets.find(item => item.id === line.audioAssetId);
+    const trim = resolveVoiceTrim(line, pcm.duration, asset ?? null);
+    const channels = pcm.channels.map(channel => applyVoiceTrimToSamples(channel, pcm.sampleRate, trim));
+    const data = await encodeOggVorbis(channels, pcm.sampleRate);
     const speaker = project.characters.find(character => character.id === line.speakerId)?.name;
     files.push({ name: rpgMakerFileName(speaker, number, line.text), data });
   }

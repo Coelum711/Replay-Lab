@@ -43,6 +43,8 @@ export function adoptGeneratedSpeechAsset(project: ReplayProject, line: ReplayLi
   const index = project.assets.findIndex(a => a.id === asset.id);
   if (index < 0) project.assets.push(asset); else project.assets[index] = asset;
   line.audioAssetId = asset.id;
+  // Cut points belong to the take they were set on; a new take starts uncut.
+  delete line.voiceTrim;
   const cues = asset.metadata?.mouthCues as ReplayLine['mouthCues'];
   if(cues?.length){
     line.mouthCues = structuredClone(cues);

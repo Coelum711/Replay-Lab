@@ -5,6 +5,7 @@ const OVERLAP_DISTANCE = 0.12;
 import { normalizeStageMove } from './move-curves.js';
 import { lineMoodText, triggeredExpression } from './acting.js';
 import { estimateDuration } from './project.js';
+import { resolveVoiceTrim, trimmedVoiceDuration } from './voice-trim.js';
 import { parseTextTags } from './text-tags.js';
 import type { CameraEffect, CameraTransform, CgPresentation, CustomObjectRuntimeState, DirectorBeat, DirectorBeatChange, MediaAsset, PerformanceDocument, PerformanceState, ReplayCharacter, ReplayDirectorCommand, ScreenShake, ScreenEmote, EmoteKind, ScreenFilterKind, ReplayLine, ReplayProject, SceneGraphSettings, SceneMaskSpec, StagePosition, StageTransform, TransitionEffect } from './types.js';
 import { resolveCachedSpeech } from '../speech/policy.js';
@@ -605,7 +606,10 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
 
     if (line.type === 'command' && line.command?.kind === 'filter') currentFilter = line.command.value && line.command.value !== 'none' ? line.command.value as ScreenFilterKind : null;
     const tagged = line.type === 'command' ? { plain: line.text, ranges: [] } : parseTextTags(line.text);
-    const voiceDuration = line.audioAssetId ? Number(assets.get(line.audioAssetId)?.metadata?.duration) : NaN;
+    const voiceAsset = line.audioAssetId ? assets.get(line.audioAssetId) : undefined;
+    // A trimmed take counts only its kept part, so the next line follows without a gap.
+    const voiceDuration = voiceAsset ? trimmedVoiceDuration(line, voiceAsset) : NaN;
+    const voiceTrim = voiceAsset ? resolveVoiceTrim(line, Number(voiceAsset.metadata?.duration), voiceAsset) : null;
     const speaker = chars.get(line.speakerId);
     const speech = line.type === 'command'
       ? { text: '', language: project.settings.logLanguage || 'auto', translationPending: false }
@@ -728,6 +732,7 @@ export function compilePerformance(project: ReplayProject): PerformanceDocument 
       ...(line.type === 'command' && line.command?.kind === 'flash' ? { flash: { color: line.command.value ?? '#000000', duration: Math.max(0.01, Number(line.command.duration) || 0.5) } } : {}),
       audioMix: { ...(line.audioMix ?? {}) },
       ...(line.type !== 'command' && line.duration != null ? { voiceClip: true } : {}),
+      ...(voiceTrim ? { voiceTrim } : {}),
       bgmFadeSeconds: line.scene?.bgmFadeSeconds ?? null
     });
     cursor = end + (index === project.lines.length - 1 ? 0 : line.type === 'command' ? 0 : 0.18);
