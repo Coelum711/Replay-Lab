@@ -1,0 +1,203 @@
+{
+  "chars": [
+    {
+      "id": "6664b33f-6f05-4fd5-a7d0-f2d8dde2c80f",
+      "name": "费里西安诺",
+      "status": "存活"
+    },
+    {
+      "id": "be1a3c4e-ff70-4e7c-87d5-6095ee6c2a95",
+      "name": "基尔伯特",
+      "status": "存活"
+    },
+    {
+      "id": "ac0a6502-0fe0-49e3-be5f-e029d821be9b",
+      "name": "弗朗西斯",
+      "status": "存活"
+    },
+    {
+      "id": "dd373c27-63cb-4913-af9c-5d41da0c0fab",
+      "name": "亚瑟",
+      "status": "存活"
+    },
+    {
+      "id": "f80827a9-014e-4899-9150-907eb7207fe7",
+      "name": "罗维诺",
+      "status": "存活"
+    },
+    {
+      "id": "aca80262-2077-4cda-9821-688a0edfc76c",
+      "name": "路德维西",
+      "status": "存活"
+    },
+    {
+      "id": "f636a2fd-3032-4196-87aa-c3012092cd91",
+      "name": "王耀",
+      "status": "存活"
+    },
+    {
+      "id": "5f336a51-997a-4644-a4d6-732d0d4b19bb",
+      "name": "马修",
+      "status": "存活"
+    },
+    {
+      "id": "90cb7f45-773a-410e-8f87-dd46de51f887",
+      "name": "伊万",
+      "status": "存活"
+    },
+    {
+      "id": "1006782d-ab5b-4f2f-ad30-3b16c48b05ed",
+      "name": "本田菊",
+      "status": "存活"
+    },
+    {
+      "id": "02a9ba4e-5bb9-471f-ba7e-d9e82876dcc4",
+      "name": "安东尼奥",
+      "status": "存活"
+    },
+    {
+      "id": "11ec09aa-0c80-4cf5-afd3-58ec6d3cce2f",
+      "name": "阿尔弗雷德",
+      "status": "存活"
+    }
+  ],
+  "events": [
+    {
+      "id": "50a122ab-fa76-4d22-9f68-f1a6abb80a93",
+      "name": "一日情侣",
+      "slotA": "A位",
+      "slotB": "B位",
+      "allowSame": false,
+      "members": {
+        "6664b33f-6f05-4fd5-a7d0-f2d8dde2c80f": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "be1a3c4e-ff70-4e7c-87d5-6095ee6c2a95": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "ac0a6502-0fe0-49e3-be5f-e029d821be9b": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "dd373c27-63cb-4913-af9c-5d41da0c0fab": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "f80827a9-014e-4899-9150-907eb7207fe7": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "aca80262-2077-4cda-9821-688a0edfc76c": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "f636a2fd-3032-4196-87aa-c3012092cd91": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "5f336a51-997a-4644-a4d6-732d0d4b19bb": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "90cb7f45-773a-410e-8f87-dd46de51f887": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "1006782d-ab5b-4f2f-ad30-3b16c48b05ed": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "02a9ba4e-5bb9-471f-ba7e-d9e82876dcc4": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        },
+        "11ec09aa-0c80-4cf5-afd3-58ec6d3cce2f": {
+          "mode": "both",
+          "weightA": 1,
+          "weightB": 1
+        }
+      }
+    }
+  ],
+  "history": [
+    {
+      "id": "ae41d101-69d6-4ccf-a351-802a7b1d5088",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:59:56.315Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "本田菊 → 安东尼奥",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    },
+    {
+      "id": "c3ac6065-a436-42c1-abb7-e210dce8bcdd",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:59:42.332Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "路德维西 → 伊万",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    },
+    {
+      "id": "ad49b460-e712-4389-9be3-cd4604b746d8",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:59:25.848Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "罗维诺 → 王耀",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    },
+    {
+      "id": "a8fb9efd-9f63-401b-9522-8eb4f069c3ec",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:59:10.765Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "亚瑟 → 马修",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    },
+    {
+      "id": "f5fc8044-d165-4d51-81b1-8109c48607f9",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:58:59.566Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "基尔伯特 → 弗朗西斯",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    },
+    {
+      "id": "6415acea-1857-4c0e-9ddb-7cc1e426b9be",
+      "type": "draw",
+      "timestamp": "2026-09-08T14:58:42.856Z",
+      "group": "主线",
+      "day": 1,
+      "round": 1,
+      "title": "费里西安诺 → 阿尔弗雷德",
+      "detail": "一日情侣",
+      "note": "从旧版导入"
+    }
+  ]
+}
