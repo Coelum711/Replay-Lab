@@ -51,15 +51,22 @@ export function looksLikeRpgWindowSkin(img: Img): boolean {
   return w > 0 && w === h && w % 192 === 0;
 }
 
-/** An RPG Maker window: stretched back + tiled pattern (at the default 192/255 opacity), then the frame. */
-export function drawRpgWindow(ctx: CanvasRenderingContext2D, img: Img, x: number, y: number, w: number, h: number, scale = 1, backOpacity = 192 / 255): void {
+/**
+ * An RPG Maker window: stretched back + tiled pattern (at the default 192/255 opacity), then the frame.
+ * With `fill`, the inside is that colour instead (a name tag in the speaker's colour) and only the frame comes from the skin.
+ */
+export function drawRpgWindow(ctx: CanvasRenderingContext2D, img: Img, x: number, y: number, w: number, h: number, scale = 1, backOpacity = 192 / 255, fill: string | null = null): void {
   const unit = dims(img).w / 192 || 1, q = 96 * unit, m = 4 * scale;
   ctx.save();
-  ctx.globalAlpha *= backOpacity;
-  ctx.drawImage(img, 0, 0, q, q, x + m, y + m, w - m * 2, h - m * 2);
-  const tile = 96 * scale;
-  ctx.beginPath(); ctx.rect(x + m, y + m, w - m * 2, h - m * 2); ctx.clip();
-  for (let ty = y + m; ty < y + h - m; ty += tile) for (let tx = x + m; tx < x + w - m; tx += tile) ctx.drawImage(img, 0, q, q, q, tx, ty, tile, tile);
+  if (fill) {
+    ctx.fillStyle = fill; ctx.fillRect(x + m, y + m, w - m * 2, h - m * 2);
+  } else {
+    ctx.globalAlpha *= backOpacity;
+    ctx.drawImage(img, 0, 0, q, q, x + m, y + m, w - m * 2, h - m * 2);
+    const tile = 96 * scale;
+    ctx.beginPath(); ctx.rect(x + m, y + m, w - m * 2, h - m * 2); ctx.clip();
+    for (let ty = y + m; ty < y + h - m; ty += tile) for (let tx = x + m; tx < x + w - m; tx += tile) ctx.drawImage(img, 0, q, q, q, tx, ty, tile, tile);
+  }
   ctx.restore();
   // The frame's middle holds the scroll arrows and pause sign, not fill: RPG Maker draws only corners and edges.
   drawNineSlice(ctx, img, q, 0, q, q, 24 * unit, x, y, w, h, scale / unit, true);
