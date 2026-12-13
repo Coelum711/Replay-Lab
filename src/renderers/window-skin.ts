@@ -6,7 +6,7 @@ type Img = CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; 
 const dims = (img: Img) => ({ w: Number(img.naturalWidth ?? img.width ?? 0), h: Number(img.naturalHeight ?? img.height ?? 0) });
 
 /** Draws a source rectangle as a nine-slice: corners keep their size (× scale), edges and centre stretch. */
-export function drawNineSlice(ctx: CanvasRenderingContext2D, img: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, slice: number, dx: number, dy: number, dw: number, dh: number, scale = 1): void {
+export function drawNineSlice(ctx: CanvasRenderingContext2D, img: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, slice: number, dx: number, dy: number, dw: number, dh: number, scale = 1, skipCentre = false): void {
   if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
   const s = Math.max(0, Math.min(slice, sw / 2, sh / 2));
   if (!s) { ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh); return; }
@@ -14,6 +14,7 @@ export function drawNineSlice(ctx: CanvasRenderingContext2D, img: CanvasImageSou
   const xs = [sx, sx + s, sx + sw - s, sx + sw], ys = [sy, sy + s, sy + sh - s, sy + sh];
   const xd = [dx, dx + d, dx + dw - d, dx + dw], yd = [dy, dy + d, dy + dh - d, dy + dh];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    if (skipCentre && r === 1 && c === 1) continue;
     const w = xs[c + 1]! - xs[c]!, h = ys[r + 1]! - ys[r]!, W = xd[c + 1]! - xd[c]!, H = yd[r + 1]! - yd[r]!;
     if (w > 0 && h > 0 && W > 0 && H > 0) ctx.drawImage(img, xs[c]!, ys[r]!, w, h, xd[c]!, yd[r]!, W, H);
   }
@@ -60,7 +61,8 @@ export function drawRpgWindow(ctx: CanvasRenderingContext2D, img: Img, x: number
   ctx.beginPath(); ctx.rect(x + m, y + m, w - m * 2, h - m * 2); ctx.clip();
   for (let ty = y + m; ty < y + h - m; ty += tile) for (let tx = x + m; tx < x + w - m; tx += tile) ctx.drawImage(img, 0, q, q, q, tx, ty, tile, tile);
   ctx.restore();
-  drawNineSlice(ctx, img, q, 0, q, q, 24 * unit, x, y, w, h, scale / unit);
+  // The frame's middle holds the scroll arrows and pause sign, not fill: RPG Maker draws only corners and edges.
+  drawNineSlice(ctx, img, q, 0, q, q, 24 * unit, x, y, w, h, scale / unit, true);
 }
 
 /** Text colour n (0 = normal text) from the 8×4 swatch grid, like `\C[n]` in RPG Maker. */
