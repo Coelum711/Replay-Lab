@@ -1620,7 +1620,7 @@ export class CanvasStageRenderer {
     else { x = L.marginX * k; w = width - x * 2; h = L.height * k; y = height - h - L.bottom * k; }
     const explicit = skin.layout ?? {};
     let textColor = L.textColor, nameColor = L.nameColor;
-    if (winImg) { if (!explicit.textColor) textColor = rpgTextColor(winImg, 0); if (!explicit.nameColor) nameColor = textColor; }
+    if (winImg) { if (!explicit.textColor) textColor = rpgTextColor(winImg, 0); if (!explicit.nameColor) nameColor = L.nameTint ? '#ffffff' : textColor; }
     const family = L.fontFamily ? `"${L.fontFamily.replace(/"/g, '')}", system-ui` : 'system-ui';
     ctx.save();
     ctx.globalAlpha *= L.opacity;
@@ -1636,7 +1636,7 @@ export class CanvasStageRenderer {
       const nw = Math.max(L.nameMinWidth * k, ctx.measureText(name).width + L.namePadX * k * 2), nh = L.nameHeight * k;
       const nx = x + L.nameX * k, ny = y + L.nameY * k;
       if (nameImg) drawTintedNineSlice(ctx, nameImg, L.nameSlice, nx, ny, nw, nh, k, L.nameTint ? accent : null);
-      else if (winImg) drawRpgWindow(ctx, winImg, nx, ny, nw, nh, k);
+      else if (winImg) drawRpgWindow(ctx, winImg, nx, ny, nw, nh, k, 192 / 255, L.nameTint ? accent : null);
       else { ctx.fillStyle = L.nameTint ? accent : hexAlpha(L.boxColor, Math.max(L.boxAlpha, 0.9)); roundRect(ctx, nx, ny, nw, nh, 9 * k); ctx.fill(); }
       ctx.fillStyle = nameColor; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(name, nx + L.namePadX * k, ny + nh / 2);
     }
