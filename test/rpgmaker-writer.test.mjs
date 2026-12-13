@@ -74,6 +74,7 @@ test('a marker comment is the only thing a write may add, change or drop',()=>{
   assert.equal(onlyMarkersDiffer({events:[null,{list}]},{events:[null,{list:withMarker('<voice:L0001>')}]}),true);
   assert.equal(onlyMarkersDiffer({events:[null,{list:withMarker('<voice:L0001>')}]},{events:[null,{list:withMarker('<line:E2_0001>')}]}),true);
   assert.equal(onlyMarkersDiffer({events:[null,{list:withMarker('<voice:L0001>')}]},{events:[null,{list}]}),true);
+  assert.equal(onlyMarkersDiffer({events:[null,{list:withMarker('<voice:L0002> ')}]},{events:[null,{list:withMarker('<voice:L0001>')}]}),true,'a marker typed with a space after it is still a marker');
   assert.equal(onlyMarkersDiffer({list},{list:withMarker('<voice:L0001>').concat({code:355,indent:0,parameters:['alert(1)']})}),false,'no script slipped in');
   assert.equal(onlyMarkersDiffer({list},{list:[{code:108,indent:0,parameters:['<ReplayLab>']},...list]}),false,'only <voice:…> / <line:…> comments');
   assert.equal(onlyMarkersDiffer({a:1,b:[1,2]},{a:1,b:[1,2],c:0}),false);

@@ -28,9 +28,9 @@ test('配音包 → RPG Maker: the button reads the game and shows what would ch
   const answer=run=>async request=>{try{return {ok:true,value:await run(request)??null};}catch(error){return {ok:false,error:{message:error.message,code:error.code}};}};
   const asked=[];
   globalThis.replayDesktop={
-    voicePack:answer(request=>request.action==='write'?packs.write(request.token,request.path,request.data):request.action==='read-manifest'?packs.readManifest(request.token):packs.close(request.token)),
+    voicePack:answer(request=>request.action==='write'?packs.write(request.token,request.path,request.data):request.action==='read-manifest'?packs.readManifest(request.token):request.action==='list'?packs.list(request.token,request.folder):packs.close(request.token)),
     rpgMaker:answer(async request=>{
-      if(request.action==='choose'){asked.push(request);const opened=await games.open(root);return {...opened,voice:await packs.open(opened.path)};}
+      if(request.action==='choose'){asked.push(request);const opened=await games.open(root);return {...opened,voice:await packs.open(opened.path,{within:'audio/voice'})};}
       return request.action==='read'?games.read(request.token):request.action==='write'?games.write(request.token,request.files):request.action==='plugin-status'?games.pluginStatus(request.token):request.action==='install-plugin'?games.installPlugin(request.token):games.close(request.token);
     })
   };
@@ -63,7 +63,9 @@ test('配音包 → RPG Maker: the button reads the game and shows what would ch
   assert.deepEqual(await fs.readdir(root),['data'],'nothing written');
 
   $('exportVoicePack').click();await tick(80);
-  $('confirmRpgMakerSync').click();await tick(300);
+  $('confirmRpgMakerSync').click();
+  // Encoding, writing and the plugin take a while under a busy test run: wait for the result, not a fixed time.
+  for(let waited=0;!/^已写回|失败/.test($('voicePackStatus').textContent)&&waited<5000;waited+=50)await tick(50);
   assert.equal($('rpgMakerSyncPreview').hidden,true);
   assert.match($('voicePackStatus').textContent,/^已写回 .+：加标记 5 句、改标记 1 句（改了 Map002\.json、Map001\.json、CommonEvents\.json 等 4 个文件，旧文件备份在 RPG Maker 工程的 \.replaylab-backup\/[\d_-]+）。还没有配音；voice-manifest\.csv \/ \.json 列了这 6 句和它们的台词 ID，可以拿去录音。插件放进了 js\/plugins\/ReplayLabVoice\.js。在 RPG Maker 的「插件管理」里加上 ReplayLabVoice、设为 ON，游戏里才会播放。$/);
   const beach=JSON.parse(await fs.readFile(path.join(root,'data/Map002.json'),'utf8'));

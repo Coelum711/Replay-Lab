@@ -52,17 +52,22 @@ export class VoicePackFolders{
   files=new WorkspaceFiles();sessions=new Map();
   /** `workspaces`: the app's project-folder broker, so backups can go into the open project. */
   constructor({workspaces=null}={}){this.workspaces=workspaces;}
-  async open(directory,{workspaceId=null}={}){
+  /**
+   * `within`: a sub-folder (e.g. audio/voice for RPG Maker) that recordings must go into; the
+   * manifests still go at the top. Without it, recordings may go into any sub-folder.
+   */
+  async open(directory,{workspaceId=null,within=''}={}){
     const grant=await this.files.grant(directory),token=randomUUID();
     let project=null;
     if(workspaceId&&this.workspaces){try{this.workspaces.root(String(workspaceId));project=String(workspaceId);}catch{}}
-    this.sessions.set(token,{id:grant.id,label:grant.label,path:grant.path,backup:null,project});
+    this.sessions.set(token,{id:grant.id,label:grant.label,path:grant.path,backup:null,project,within:folderParts(within).join('/')});
     return {token,label:grant.label,path:grant.path,backupIn:project?'project':'folder'};
   }
   session(token){const session=this.sessions.get(token);if(!session)throw Error('导出文件夹已关闭，请重新选择');return session;}
   /** Audio files directly inside a sub-folder (not recursive), e.g. to see what a re-export will replace. */
   async list(token,folder=''){
     const session=this.session(token),relative=folderParts(folder).join('/');
+    if(session.within&&relative!==session.within)throw Error(`只能看 ${session.within} 里的配音`);
     if(relative&&!await this.files.exists(session.id,relative))return [];
     const directory=await this.files.resolve(session.id,relative),out=[];
     for(const entry of await fs.readdir(directory,{withFileTypes:true})){
@@ -82,6 +87,7 @@ export class VoicePackFolders{
   /** Writes one file; returns created / updated (with the backup path) / unchanged. */
   async write(token,relative,data){
     const session=this.session(token),target=voicePackTarget(relative);
+    if(session.within&&!VOICE_MANIFESTS.has(target)&&path.posix.dirname(target)!==session.within)throw Error(`配音只能写进 ${session.within}：${target}`);
     const bytes=typeof data==='string'?Buffer.from(data):Buffer.from(data??[]);
     if(!bytes.length)throw Error('导出文件是空的');
     if(bytes.length>MAX_FILE)throw Error('单个文件超过 200 MB');

@@ -2,7 +2,7 @@
  * Export chosen voice takes as Ogg Vorbis, the only format RPG Maker MZ's vorbisdecoder plays,
  * named by 台词 ID (`L0042.ogg`) so a re-rolled line replaces its old file instead of adding one.
  */
-import { closeVoiceFolder, downloadVoiceFiles, emptyTally, openVoiceFolder, writeVoiceFile } from './voice-folder.js';
+import { closeVoiceFolder, downloadVoiceFiles, emptyTally, listVoiceFiles, openVoiceFolder, writeVoiceFile } from './voice-folder.js';
 import { createOggEncoder } from './vendor/wasm-media-encoders/index.js';
 
 /** `L0042.ogg`: the line's permanent 台词 ID, so the name survives inserts, edits and re-rolls. */
@@ -66,8 +66,10 @@ export async function decodeToPcm(blob) {
 /**
  * Encodes each line's current take and hands the files to the desktop folder export
  * (or downloads them in a plain browser). Returns what was written and what was skipped.
+ * `confirmOverwrite({ files })`: asked when files of the same name but other content are in the
+ * folder already (perhaps another project's, numbered from L0001 too); false cancels.
  */
-export async function exportLinesForRpgMaker({ project, lines, resolveAsset, onProgress, workspaceId = null }) {
+export async function exportLinesForRpgMaker({ project, lines, resolveAsset, onProgress, workspaceId = null, confirmOverwrite }) {
   const files = [], skipped = [];
   let index = 0;
   for (const line of lines) {
@@ -89,6 +91,16 @@ export async function exportLinesForRpgMaker({ project, lines, resolveAsset, onP
     if (globalThis.replayDesktop?.voicePack) return { written: [], skipped, directory: null, cancelled: true, tally: emptyTally() };
     downloadVoiceFiles(files);
     return { written: files.map(file => file.path), skipped, directory: null, tally: { ...emptyTally(), created: files.length } };
+  }
+  if (confirmOverwrite) {
+    // There is no manifest in an SE folder to tell whose files these are: a file of the same name
+    // and another size is a take that would be replaced.
+    const sizes = new Map((await listVoiceFiles(folder)).map(file => [file.name.toLowerCase(), file.size]));
+    const replaced = files.filter(file => sizes.has(file.path.toLowerCase()) && sizes.get(file.path.toLowerCase()) !== file.data.length).map(file => file.path);
+    if (replaced.length && !(await confirmOverwrite({ files: replaced }))) {
+      await closeVoiceFolder(folder);
+      return { written: [], skipped, directory: null, cancelled: true, tally: emptyTally() };
+    }
   }
   const tally = emptyTally();
   try { for (const file of files) await writeVoiceFile(folder, file, tally); }

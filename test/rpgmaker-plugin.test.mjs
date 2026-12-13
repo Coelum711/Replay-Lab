@@ -15,7 +15,15 @@ const source = await fs.readFile(new URL('../desktop/engines/rpgmaker/ReplayLabV
  */
 function runtime({ engine = 'MZ', params = {} } = {}) {
   const audios = [];
-  function WebAudio(url) { this.url = url; this.volume = 1; this.playing = false; this.stopped = false; audios.push(this); }
+  // MV: a WebAudio's loader retries, then shows the load error and stops the game (rpg_core.js).
+  const halted = [];
+  const ResourceHandler = engine === 'MV' ? {
+    createLoader(url, retry, resign) { let tries = 0; return () => { if (tries++ < 3) return retry(); if (resign) resign(); halted.push(url); }; }
+  } : undefined;
+  function WebAudio(url) {
+    this.url = url; this.volume = 1; this.playing = false; this.stopped = false; audios.push(this);
+    if (ResourceHandler) this._loader = ResourceHandler.createLoader(url, () => {}, () => { this._hasError = true; });
+  }
   WebAudio.prototype.play = function (loop, offset) { this.playing = true; this.loop = loop; this.offset = offset; };
   WebAudio.prototype.stop = function () { this.playing = false; this.stopped = true; };
   if (engine === 'MZ') WebAudio.prototype.destroy = function () { this.stop(); this.destroyed = true; };
@@ -41,11 +49,11 @@ function runtime({ engine = 'MZ', params = {} } = {}) {
   function Scene_Options() {}
   if (engine === 'MZ') Scene_Options.prototype.maxCommands = function () { return 7; };
   const window = {};
-  vm.runInContext(source, vm.createContext({ window, WebAudio, $gameMessage, Game_Interpreter, Window_Message, AudioManager, ConfigManager, Window_Options, Scene_Options, PluginManager: { parameters: name => name === 'ReplayLabVoice' ? params : {} } }), { filename: 'ReplayLabVoice.js' });
+  vm.runInContext(source, vm.createContext({ window, WebAudio, ...(ResourceHandler ? { ResourceHandler } : {}), $gameMessage, Game_Interpreter, Window_Message, AudioManager, ConfigManager, Window_Options, Scene_Options, PluginManager: { parameters: name => name === 'ReplayLabVoice' ? params : {} } }), { filename: 'ReplayLabVoice.js' });
   const message = new Window_Message();
   /** Shows the 显示文字 at `at` as the interpreter would; returns what command101 returned. */
   const show = (interpreter, at) => { interpreter._index = at; return interpreter.command101(interpreter._list[at].parameters); };
-  return { audios, window, $gameMessage, Game_Interpreter, AudioManager, ConfigManager, Window_Options, Scene_Options, show, advance: () => message.terminateMessage() };
+  return { audios, halted, ResourceHandler, window, $gameMessage, Game_Interpreter, AudioManager, ConfigManager, Window_Options, Scene_Options, show, advance: () => message.terminateMessage() };
 }
 
 const text = (words, marker) => [
@@ -79,6 +87,20 @@ for (const engine of ['MZ', 'MV']) {
     assert.equal(rt.AudioManager.stopped, 1);
   });
 }
+
+test('MV: a voice file that will not load stays silent instead of stopping the game', () => {
+  const game = runtime({ engine: 'MV' });
+  const createLoader = game.ResourceHandler.createLoader;
+  game.window.ReplayLabVoice.play('L0404');
+  const [voice] = game.audios;
+  for (let i = 0; i < 6; i++) voice._loader();
+  assert.deepEqual(game.halted, [], 'no load error screen');
+  assert.equal(voice._hasError, true);
+  assert.equal(game.ResourceHandler.createLoader, createLoader, 'other audio keeps the usual retries');
+  const bgm = new (voice.constructor)('audio/bgm/x.ogg');
+  for (let i = 0; i < 4; i++) bgm._loader();
+  assert.deepEqual(game.halted, ['audio/bgm/x.ogg']);
+});
 
 test('parameters: volume, playing to the end, and no option row', () => {
   const rt = runtime({ params: { volume: '80', stopOnAdvance: 'false', optionName: '' } }), interpreter = new rt.Game_Interpreter(list);

@@ -103,6 +103,23 @@ test('a copied event takes a marker of its own; another project\'s marker is onl
   assert.deepEqual(replaced.edits.map(edit => [edit.marker, edit.change]), [['<line:L0001>', 'update'], ['<line:L0002>', 'insert']]);
 });
 
+test('another Replay Lab project numbering from L0001 in the same game: its markers are not taken as this project\'s', () => {
+  // 第一话 was written back already; 第二话 is a project of its own, also numbered from L0001.
+  const game = oneMap([['伊万', '你好。'], ['马修', '再见。'], ['伊万', '早上好。'], ['马修', '走吧。']], { markers: { 0: '<voice:L0001>', 1: '<voice:L0002>' } });
+  const second = imported(oneMap([['伊万', '早上好。'], ['马修', '走吧。']]));
+  assert.deepEqual(second.lines.map(line => line.cueId), ['L0001', 'L0002']);
+  const { plan, edits } = write(second, game, keys('L0001', 'L0002'));
+  assert.deepEqual(plan.rows.map(row => [row.id, row.status, row.block.item]), [['L0001', 'text', 3], ['L0002', 'text', 4]]);
+  assert.deepEqual(plan.suspect.map(block => block.marker.id), ['L0001', 'L0002']);
+  assert.deepEqual(edits.map(edit => [edit.block.item, edit.marker, edit.change]), [[3, '<voice:L0001>', 'insert'], [4, '<voice:L0002>', 'insert']], '第一话\'s markers stay as they are');
+
+  // Edited in RPG Maker with nothing else holding the old words: still this project's line, by its ID.
+  const edited = oneMap([['伊万', '早安。']], { markers: { 0: '<voice:L0001>' } });
+  const own = planRpgMakerSync(imported(oneMap([['伊万', '早上好。']])), scanRpgMakerProject(edited));
+  assert.deepEqual(own.rows.map(row => [row.status, row.textDiffers ?? false]), [['id', true]]);
+  assert.deepEqual(own.suspect, []);
+});
+
 test('a line found by its ID with other words in RPG Maker is flagged; a selection still respects the other lines', () => {
   const files = sampleGame();
   const project = imported(files);

@@ -112,7 +112,7 @@ test('a story script with IDs reads exactly like the same script without them', 
   assert.equal(project.cueIdsFromSource, true);
 
   const copied = parseStoryScriptWithCueIds('伊万：一 #L0005\n伊万：一 #L0005');
-  assert.deepEqual(cueIds(copied), ['L0005', undefined], 'a copied row does not get the same ID twice');
+  assert.deepEqual(cueIds(copied), [undefined, undefined], 'an ID on two rows (a copied row) is kept by neither: they are found by their words');
   assert.equal(parseStoryScriptWithCueIds('伊万：一\n马修：二').cueIdsFromSource, undefined);
 });
 
@@ -161,6 +161,21 @@ test('re-importing finds a line by its ID even after the wording changed', () =>
   assert.equal(project.lines.find(line => line.text === '先说好。').cueId, 'L0003', 'a new row gets a new ID, never an old one');
   assert.equal(report.matchedByCueId, 2);
   assert.equal(report.reusedLineAuthoring, 2);
+});
+
+test('a row copied with its ID and then edited: the voice stays with the copy that kept the words', () => {
+  const first = normalizeReplayProject(parseStoryScriptWithCueIds('伊万：你听过潜鸟吗？\n马修：没有。'));
+  Object.assign(first.lines[0], { audioAssetId: 'voice-ivan' });
+  const withIds = writeCueIdsIntoStoryScript('伊万：你听过潜鸟吗？\n马修：没有。', cueIds(first)).text;
+  const [row, rest] = [withIds.split('\n')[0], withIds.split('\n').slice(1).join('\n')];
+  const edited = [row.replace('你听过潜鸟吗？', '你听说过潜鸟的叫声吗？'), row, rest].join('\n');
+  const { project } = reimportScriptPreservingSetup(first, parseStoryScriptWithCueIds(edited));
+  const kept = project.lines.find(line => line.text === '你听过潜鸟吗？'), changed = project.lines.find(line => line.text === '你听说过潜鸟的叫声吗？');
+  assert.equal(kept.id, first.lines[0].id);
+  assert.equal(kept.cueId, 'L0001');
+  assert.equal(kept.audioAssetId, 'voice-ivan');
+  assert.notEqual(changed.cueId, 'L0001');
+  assert.equal(changed.audioAssetId ?? null, null, 'the edited copy is a new line without the old take');
 });
 
 test('the same ID on a row with another speaker keeps only the ID', () => {

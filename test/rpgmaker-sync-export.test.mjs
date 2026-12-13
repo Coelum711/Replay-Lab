@@ -34,11 +34,12 @@ function installDesktop(t, root) {
     voicePack: answer(request => {
       if (request.action === 'write') return packs.write(request.token, request.path, request.data);
       if (request.action === 'read-manifest') return packs.readManifest(request.token);
+      if (request.action === 'list') return packs.list(request.token, request.folder);
       if (request.action === 'close') return packs.close(request.token);
       throw new Error(request.action);
     }),
     rpgMaker: answer(async request => {
-      if (request.action === 'choose') { const opened = await games.open(root); return { ...opened, voice: await packs.open(opened.path) }; }
+      if (request.action === 'choose') { const opened = await games.open(root); return { ...opened, voice: await packs.open(opened.path, { within: 'audio/voice' }) }; }
       if (request.action === 'read') return games.read(request.token);
       if (request.action === 'write') return games.write(request.token, request.files);
       if (request.action === 'plugin-status') return games.pluginStatus(request.token);
@@ -105,17 +106,21 @@ test('写回 RPG Maker: preview first, then voices into audio/voice/ and a marke
   const files = await Promise.all(sampleGame().map(async file => ({ path: file.path, text: await fs.readFile(path.join(root, file.path.replace(/^[^/]+\//, '')), 'utf8') })));
   assert.deepEqual(readRpgMakerProject(files).project.lines.map(line => line.cueId), project.lines.map(line => line.cueId), 'importing the game again finds every line by its marker');
 
-  // A take marked 待重录 and left out of the export: its marker goes back to <line:…>, so the game does not play the old file.
+  // A take marked 待重录 and left out of the export: its old file is still in the game, so its marker stays <voice:…>.
   fisher.metadata = { ...(fisher.metadata ?? {}), voiceReview: 'redo' };
   const again = await prepareRpgMakerSync({ project, skipStatuses: ['text-changed', 'redo'] });
-  assert.equal(describeRpgMakerPlan(again).paragraphs[0], '在《潜鸟之夜》里找到 6 / 6 句（按 ID 6）。写回会改标记 1 句，其余 5 句已经标好。有配音的 1 句标 <voice:ID>，配音写到 audio/voice/。');
+  assert.equal(describeRpgMakerPlan(again).paragraphs[0], '在《潜鸟之夜》里找到 6 / 6 句（按 ID 6）。标记都已经是最新的。有配音的 2 句标 <voice:ID>，配音写到 audio/voice/。');
   const second = await writeRpgMakerSync({ pending: again, resolveAsset });
-  assert.match(describeRpgMakerResult(second), /：改标记 1 句（改了 Map002\.json，.*配音（audio\/voice\/）：没变 1；没导出：L0044（待重录）。/);
-  assert.equal(markerAbove((await readJson(root, 'Map002.json')).events[2].pages[0].list, '今天风大。'), '<line:L0044>');
+  assert.match(describeRpgMakerResult(second), /标记都已经是最新的，data 没改.*没导出：L0044（待重录）。/);
+  assert.equal(markerAbove((await readJson(root, 'Map002.json')).events[2].pages[0].list, '今天风大。'), '<voice:L0044>');
 
   // RPG Maker saves the map after Replay Lab read it: nothing in data/ is overwritten.
+  // (The take is dropped and its file deleted, so the marker has to change back to <line:…>.)
   delete fisher.metadata.voiceReview;
+  fisher.audioAssetId = null;
+  await fs.rm(path.join(root, 'audio/voice/L0044.ogg'));
   const third = await prepareRpgMakerSync({ project });
+  assert.match(describeRpgMakerPlan(third).paragraphs[0], /写回会改标记 1 句/);
   const saved = (await fs.readFile(path.join(root, 'data/Map002.json'), 'utf8')).replace('今天风大。', '今天风真大。');
   await fs.writeFile(path.join(root, 'data/Map002.json'), saved);
   await assert.rejects(writeRpgMakerSync({ pending: third, resolveAsset }), /Map002\.json 在读取之后被改过（RPG Maker 还开着这个工程？）/);
@@ -131,4 +136,15 @@ test('a project without the desktop app or without a game folder is told so', as
   const root = await gameFolder(t, []);
   installDesktop(t, root);
   await assert.rejects(prepareRpgMakerSync({ project: normalizeReplayProject(parseRpgMakerProject(sampleGame())) }), /没有 data\/System\.json/);
+});
+
+test('the preview says so when the game already has another Replay Lab project\'s lines', async t => {
+  const root = await gameFolder(t);
+  installDesktop(t, root);
+  const { prepareRpgMakerSync, describeRpgMakerPlan, closeRpgMakerSync } = await import('../web/rpgmaker-sync.js');
+  const project = normalizeReplayProject(parseRpgMakerProject(sampleGame()));
+  await fs.writeFile(path.join(root, 'voice-manifest.json'), JSON.stringify({ project: '第一话', idScope: 'other-scope', lines: [{ id: 'L0044', file: 'audio/voice/L0044.ogg' }] }));
+  const pending = await prepareRpgMakerSync({ project });
+  t.after(() => closeRpgMakerSync(pending));
+  assert.equal(describeRpgMakerPlan(pending).paragraphs[0], '这个游戏里好像还有另一个 Replay Lab 工程《第一话》写回的台词：audio/voice/ 里有它的配音，和这里的台词 ID 同名（比如 audio/voice/L0044.ogg）。两个工程用同一个台词 ID 前缀的话，配音文件会互相盖掉。先在「台词 ID 前缀」给这个工程换一个（比如 E2），再写回。');
 });

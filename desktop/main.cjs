@@ -160,7 +160,11 @@ async function start(){
       const result=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{title:String(request.title||'选择 RPG Maker 工程文件夹（里面有 data 文件夹的那个）'),buttonLabel:'选这个工程',properties:['openDirectory']});
       if(result.canceled||!result.filePaths[0])return null;
       const opened=await rpgMakers.open(result.filePaths[0],{workspaceId:request.workspaceId});rpgMakerOwners.set(opened.token,event.sender.id);
-      const voice=await voicePacks.open(opened.path,{workspaceId:request.workspaceId});voicePackOwners.set(voice.token,event.sender.id);
+      // The voice writer only gets audio/voice/ (plus the manifests at the top), not the whole game.
+      let voice;
+      try{voice=await voicePacks.open(opened.path,{workspaceId:request.workspaceId,within:'audio/voice'});}
+      catch(error){rpgMakerOwners.delete(opened.token);rpgMakers.close(opened.token);throw error;}
+      voicePackOwners.set(voice.token,event.sender.id);
       return {...opened,voice};
     }
     if(rpgMakerOwners.get(request.token)!==event.sender.id)throw Error('RPG Maker 工程不属于当前窗口，请重新选择');
